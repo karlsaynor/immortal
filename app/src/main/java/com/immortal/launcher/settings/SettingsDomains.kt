@@ -33,6 +33,7 @@ import com.immortal.launcher.ImmortalSettings
 import com.immortal.launcher.MqttConfig
 import com.immortal.launcher.MqttService
 import com.immortal.launcher.MultiRoomService
+import com.immortal.launcher.NavControl
 import com.immortal.launcher.QuickBar
 import com.immortal.launcher.QuickBarConfig
 import com.immortal.launcher.Weather
@@ -924,11 +925,23 @@ object SettingsDomains {
                           "Adds an Android Recents square beside the system bar's Back and Home " +
                               "buttons while that bar is revealed.",
                       visible = { _, s -> s.enabled }),
+                  BoolSpec(
+                      "floatingNav",
+                      "Floating Back and Home",
+                      get = { it.floatingNav },
+                      set = QuickBarConfig::setFloatingNav,
+                      help =
+                          "A small Back and Home control over every app. Drag it to any edge; hold " +
+                              "Home for recent apps."),
               ),
           defaults = { QuickBarConfig.Settings() },
           onApplied = { c, _ ->
             SettingsGuard.reconcileBarWatch(c)
+            // The control is the only way out of an app on some Portals, so don't leave it switched
+            // on but unhosted after an update has unbound the service.
+            if (QuickBarConfig.floatingNav(c)) SettingsGuard.ensureBarWatchConnected(c)
             QuickBar.applyConfig()
+            NavControl.applyConfig()
           },
       )
 

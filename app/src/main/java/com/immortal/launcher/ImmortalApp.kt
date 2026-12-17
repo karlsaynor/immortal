@@ -12,6 +12,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Process-wide hooks. As the home app our process is effectively persistent, so a
@@ -63,6 +65,13 @@ class ImmortalApp : Application() {
     // the Calls→stock-home bridge, the phone remote, and the quick-button cluster). No-op
     // without WRITE_SECURE_SETTINGS, so it effectively turns on only once provisioned.
     SettingsGuard.reconcileBarWatch(this)
+    // An app update leaves the service listed but unbound. Normally that waits for a user action,
+    // but the floating Back/Home control may be the only way out of an app, so check once the
+    // system has had time to bind it.
+    if (QuickBarConfig.floatingNav(this)) {
+      Handler(Looper.getMainLooper())
+          .postDelayed({ SettingsGuard.ensureBarWatchConnected(this) }, 10_000)
+    }
 
     // Arm the overnight screen-off window (and apply it if we're inside it now).
     SleepScheduler.applyOvernightNow(this)

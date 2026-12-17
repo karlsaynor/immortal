@@ -34,11 +34,32 @@ object QuickBarConfig {
   fun setShowSystemRecents(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("show_system_recents", on).apply()
 
+  /** The floating Back/Home control ([NavControl]). */
+  fun floatingNav(c: Context): Boolean = prefs(c).getBoolean("floating_nav", false)
+
+  fun setFloatingNav(c: Context, on: Boolean) =
+      prefs(c).edit().putBoolean("floating_nav", on).apply()
+
+  /**
+   * Where [NavControl] rests over [app], falling back to the last place it was put anywhere.
+   * Remembered drag state rather than a setting, so it has no spec in the registry.
+   */
+  fun navSpot(c: Context, app: String): NavSpot =
+      prefs(c).run { NavSpot.decode(getString("nav_spot:$app", null) ?: getString("nav_spot", null)) }
+
+  fun setNavSpot(c: Context, app: String, spot: NavSpot) =
+      prefs(c)
+          .edit()
+          .putString("nav_spot:$app", spot.encode())
+          .putString("nav_spot", spot.encode())
+          .apply()
+
   /** Immutable snapshot, so the settings domain renders through the generic on-device list. */
   data class Settings(
       val enabled: Boolean = false,
       val alwaysShow: Boolean = false,
       val showSystemRecents: Boolean = true,
+      val floatingNav: Boolean = false,
   )
 
   fun load(c: Context): Settings =
@@ -46,5 +67,6 @@ object QuickBarConfig {
           enabled = isEnabled(c),
           alwaysShow = alwaysShow(c),
           showSystemRecents = showSystemRecents(c),
+          floatingNav = floatingNav(c),
       )
 }

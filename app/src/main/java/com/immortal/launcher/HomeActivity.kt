@@ -254,12 +254,14 @@ class HomeActivity : ComponentActivity() {
     // The user is back on the launcher: end the idle session and, inside the overnight window,
     // arm the touch-renewed "you have the device" session. SleepScheduler owns that policy.
     SleepScheduler.onReturnedToLauncher(this)
+    NavControl.setOnHome(true)
   }
 
   override fun onPause() {
     super.onPause()
     // Don't carry a pending overnight re-sleep into another activity or a real sleep.
     SleepScheduler.onLeftLauncher()
+    NavControl.setOnHome(false)
   }
 
   // dispatchTouchEvent is the top of the input chain, so it sees every touch before Compose

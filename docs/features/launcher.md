@@ -80,6 +80,10 @@ The background behind the grid is a wallpaper mode you pick in Settings (`Wallpa
 
 - **Touch sounds** — an optional soft click on taps, toggled under **More features** in Settings.
   (For chimes and spoken time, see [Ambient & sound](ambient-sound.md).)
+- **Floating Back and Home** — a small control over every app, for Portals whose firmware offers no
+  way out of one (notably the Mini). Drag it to any edge, and it remembers its place for each app;
+  hold Home for recent apps. It hides on the home screen and during the screensaver. Turn it on under
+  **Quick buttons** in Settings. It uses the accessibility service provisioning already enables.
 - **Back gesture** — an optional accessibility service (`ImmortalBackGestureService`) that adds a
   system-wide "go back" action in any app, and routes a back-to-home to *Immortal's* home rather
   than the Portal's stock launcher. Enable it from **More features → Back gesture** in Settings,

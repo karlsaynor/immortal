@@ -30,6 +30,7 @@ class BarWatchService : AccessibilityService() {
     QuickBar.attach(this) // host the cluster as a TYPE_ACCESSIBILITY_OVERLAY (renders on the bar)
     RemoteInput.register(this) // let the phone-remote routes drive input through us
     RemoteCursor.attach(this) // host the remote touchpad's on-TV pointer overlay
+    NavControl.attach(this) // the floating Back/Home control
     NotificationOverlay.attach(this) // host MQTT-notify toasts (see MqttPublisher.handleNotify)
     updateBar()
   }
@@ -42,6 +43,7 @@ class BarWatchService : AccessibilityService() {
     QuickBar.detach()
     RemoteInput.unregister()
     RemoteCursor.detach()
+    NavControl.detach()
     NotificationOverlay.detach()
     return super.onUnbind(intent)
   }
@@ -61,5 +63,10 @@ class BarWatchService : AccessibilityService() {
           r.top <= 0 && r.width() >= dm.widthPixels / 2 && r.height() in 1..(dm.heightPixels / 4)
         }
     QuickBar.setBarVisible(barShown)
+    if (QuickBarConfig.floatingNav(this)) {
+      ws.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+          ?.let { w -> runCatching { w.root?.packageName }.getOrNull() }
+          ?.let { NavControl.setForegroundApp(it.toString()) }
+    }
   }
 }
