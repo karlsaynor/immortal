@@ -49,7 +49,10 @@ object NavControl {
 
   private val main = Handler(Looper.getMainLooper())
   private val goIdle = Runnable {
-    recents?.visibility = View.GONE
+    if (recents?.visibility == View.VISIBLE) {
+      recents?.visibility = View.GONE
+      place()
+    }
     view?.animate()?.alpha(IDLE_ALPHA)?.setDuration(FADE_MS)?.start()
   }
 
