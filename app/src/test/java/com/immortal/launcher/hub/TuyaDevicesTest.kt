@@ -47,8 +47,8 @@ class TuyaDevicesTest {
 
   @Test
   fun readsTheSameFileTheMacUses() {
-    val d = one(entry("Piano"))
-    assertEquals("Piano", d.name)
+    val d = one(entry("Radio"))
+    assertEquals("Radio", d.name)
     assertEquals("Lounge", d.room)
     assertEquals("3.3", d.version)
     assertEquals("1", d.powerDp)
@@ -57,9 +57,9 @@ class TuyaDevicesTest {
 
   @Test
   fun icons_followTheName_unlessTheFileSays() {
-    assertEquals(HubIcon.Lamp, one(entry("Office lamps")).icon)
-    assertEquals(HubIcon.TreeLights, one(entry("Christmas tree & Silver lamp")).icon)
-    assertEquals(HubIcon.TreeLights, one(entry("Outside Christmas lights")).icon)
+    assertEquals(HubIcon.Lamp, one(entry("Desk lamps")).icon)
+    assertEquals(HubIcon.TreeLights, one(entry("Small tree & Shelf lamp")).icon)
+    assertEquals(HubIcon.TreeLights, one(entry("Garden Christmas lights")).icon)
     assertEquals(HubIcon.Bulb, one(entry("Sewing lights")).icon)
     assertEquals(HubIcon.Coffee, one(entry("Plug 4", ""","icon":"coffee"""")).icon)
   }
@@ -96,7 +96,7 @@ class TuyaDevicesTest {
 
   @Test
   fun theKey_neverAppearsInPrintedForm() {
-    assertTrue("0123456789abcdef" !in one(entry("Piano")).toString())
+    assertTrue("0123456789abcdef" !in one(entry("Radio")).toString())
   }
 
   @Test
@@ -128,7 +128,7 @@ class TuyaDevicesTest {
 
   @Test
   fun readings_onAndOff() {
-    val d = one(entry("Piano"))
+    val d = one(entry("Radio"))
     assertEquals(Reading(true, null), d.reading(mapOf("1" to true)))
     assertEquals(Reading(false, null), d.reading(mapOf("1" to false, "9" to 0)))
     assertThrows(IOException::class.java) { d.reading(mapOf("9" to 0)) }
@@ -136,14 +136,14 @@ class TuyaDevicesTest {
 
   @Test
   fun brightness_usesTheBulbsOwnRange() {
-    val d = one(entry("Table lamp", mapping = bulb))
+    val d = one(entry("Corner lamp", mapping = bulb))
     assertEquals(Reading(true, 100), d.reading(mapOf("1" to true, "2" to "white", "3" to 255)))
     assertEquals(Reading(true, 50), d.reading(mapOf("1" to true, "2" to "white", "3" to 140)))
   }
 
   @Test
   fun brightness_ofAColour_isTheColoursOwn() {
-    val d = one(entry("Table lamp", mapping = bulb))
+    val d = one(entry("Corner lamp", mapping = bulb))
     fun level(colour: String) =
         d.reading(mapOf("1" to true, "2" to "colour", "3" to 255, "5" to colour)).level
     assertEquals(50, level("80000000" + "00ff80")) // older bulbs: rrggbb hhhh ss vv
@@ -155,7 +155,7 @@ class TuyaDevicesTest {
 
   @Test
   fun settingBrightness_turnsItOn_andKeepsToTheBulbsRange() {
-    val d = one(entry("Table lamp", mapping = bulb))
+    val d = one(entry("Corner lamp", mapping = bulb))
     assertEquals(mapOf("1" to true, "3" to 255), d.values(Change(level = 100), white))
     assertEquals(mapOf("1" to true, "3" to 27), d.values(Change(level = 1), white))
     assertEquals(mapOf("1" to true, "3" to 27), d.values(Change(level = 0), white))
@@ -163,7 +163,7 @@ class TuyaDevicesTest {
 
   @Test
   fun dimmingAColour_dimsTheColour_notTheWhite() {
-    val d = one(entry("Table lamp", mapping = bulb))
+    val d = one(entry("Corner lamp", mapping = bulb))
     val blue = white + ("2" to "colour") + ("5" to "0000ff00f0ffff")
     assertEquals(mapOf("1" to true, "5" to "00008000f0ff80"), d.values(Change(level = 50), blue))
     val newer = white + ("2" to "colour") + ("5" to "00f003e803e8")
@@ -172,7 +172,7 @@ class TuyaDevicesTest {
 
   @Test
   fun colours_useTheBulbsRealWhites_andKeepTheBrightness() {
-    val d = one(entry("Table lamp", mapping = bulb))
+    val d = one(entry("Corner lamp", mapping = bulb))
     assertEquals(
         mapOf("1" to true, "2" to "white", "4" to 255, "3" to 140),
         d.values(Change(colour = HubColour.Daylight), white))
@@ -185,7 +185,7 @@ class TuyaDevicesTest {
   fun everyColour_isRecognisedWhenReadBack_atAnyBrightness() {
     val noWhites = bulb.replace("temp_value", "other")
     for (mapping in listOf(bulb, noWhites, noWhites.replace("colour_data", "colour_data_v2"))) {
-      val d = one(entry("Table lamp", mapping = mapping))
+      val d = one(entry("Corner lamp", mapping = mapping))
       for (c in HubColour.entries) for (level in listOf(5, 50, 100)) {
         val after = white + d.values(Change(level = level, colour = c), white)
         assertEquals("$c at $level", c, d.reading(after).colour)
@@ -196,7 +196,7 @@ class TuyaDevicesTest {
 
   @Test
   fun aPlug_cannotBeDimmedOrColoured() {
-    val d = one(entry("Piano"))
+    val d = one(entry("Radio"))
     assertEquals(mapOf("1" to true), d.values(Change(level = 50, colour = HubColour.Pink), mapOf("1" to false)))
     val shown = DeviceHub(listOf(d), link, scope) {}.devices.value.single()
     assertEquals(listOf(false, false), listOf(shown.canDim, shown.canColour))
@@ -204,10 +204,10 @@ class TuyaDevicesTest {
 
   @Test
   fun home_usesTheShortName_whenThereIsOne() {
-    val d = one(entry("Christmas tree & Silver lamp", ""","short_name":"Christmas tree""""))
+    val d = one(entry("Small tree & Shelf lamp", ""","short_name":"Small tree""""))
     val hub = DeviceHub(listOf(d), link, scope) {}
-    assertEquals("Christmas tree", hub.devices.value.single().name)
-    assertEquals("Christmas tree & Silver lamp", hub.devices.value.single().fullName)
+    assertEquals("Small tree", hub.devices.value.single().name)
+    assertEquals("Small tree & Shelf lamp", hub.devices.value.single().fullName)
     assertEquals("a", one(entry("a")).shortName)
   }
 

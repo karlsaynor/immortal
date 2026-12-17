@@ -33,7 +33,7 @@ class TuyaCloudTest {
           "/v1.0/token?grant_type=1" to """{"access_token":"made-up-token"}""",
           "/v1.0/devices/a" to """{"uid":"u1"}""",
           "/v1.0/users/u1/devices" to
-              """[{"id":"a","name":"Piano","local_key":"$key"},{"id":"b","name":"Lamp","local_key":"short"}]""",
+              """[{"id":"a","name":"Radio","local_key":"$key"},{"id":"b","name":"Lamp","local_key":"short"}]""",
           "/v1.0/users/u1/homes" to """[{"home_id":7}]""",
           "/v1.0/homes/7/rooms" to """{"rooms":[{"room_id":1,"name":"Lounge"}]}""",
           "/v1.0/homes/7/rooms/1/devices" to """[{"id":"a"}]""")
@@ -59,7 +59,7 @@ class TuyaCloudTest {
   @Test
   fun fetchesNamesRoomsAndKeys() {
     val news = cloud.fetch(listOf("a", "b")) // the account's own device is refused, so ours is asked
-    assertEquals(mapOf("a" to "Piano", "b" to "Lamp"), news.names)
+    assertEquals(mapOf("a" to "Radio", "b" to "Lamp"), news.names)
     assertEquals(mapOf("a" to "Lounge"), news.rooms)
     assertEquals(mapOf("a" to key), news.keys) // a key of the wrong length is not a key
   }
@@ -80,7 +80,7 @@ class TuyaCloudTest {
   // --- controlling a device through it ---------------------------------------------
 
   private val plug =
-      parseDevices("""[{"id":"a","name":"Piano","key":"$key","mapping":{"1":{"code":"switch_1"},"18":{"code":"cur_current"}}}]""")
+      parseDevices("""[{"id":"a","name":"Radio","key":"$key","mapping":{"1":{"code":"switch_1"},"18":{"code":"cur_current"}}}]""")
           .single()
   private val bulb =
       parseDevices(

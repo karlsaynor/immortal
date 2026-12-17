@@ -120,12 +120,12 @@ class HubScreenTest {
   /** Real names, which are longer than the design's, and every state a dial can be in. */
   private val longNames =
       listOf(
-          HubDevice("1", "Office lamps", HubIcon.Lamp, DeviceState.ON),
-          HubDevice("2", "A3 printer", HubIcon.Plug, DeviceState.UNKNOWN),
-          HubDevice("3", "Table lamp", HubIcon.Lamp, DeviceState.ON, 100),
-          HubDevice("4", "Christmas tree & Silver lamp", HubIcon.TreeLights, DeviceState.OFF, changing = true),
-          HubDevice("5", "Outside Christmas lights", HubIcon.TreeLights, DeviceState.OFFLINE, changing = true),
-          HubDevice("6", "Piano", HubIcon.Plug, DeviceState.OFFLINE))
+          HubDevice("1", "Desk lamps", HubIcon.Lamp, DeviceState.ON),
+          HubDevice("2", "Freezer", HubIcon.Plug, DeviceState.UNKNOWN),
+          HubDevice("3", "Corner lamp", HubIcon.Lamp, DeviceState.ON, 100),
+          HubDevice("4", "Fairy tree & Shelf lamp", HubIcon.TreeLights, DeviceState.OFF, changing = true),
+          HubDevice("5", "Garden fairy lights", HubIcon.TreeLights, DeviceState.OFFLINE, changing = true),
+          HubDevice("6", "Radio", HubIcon.Plug, DeviceState.OFFLINE))
 
   @Test fun landscape_longNames() =
       check("landscape-long-names", HubState(clock, true, rain, player, longNames))
@@ -142,7 +142,7 @@ class HubScreenTest {
       HubScreen(
           HubState(clock, true, rain, null, longNames), HubActions(onDevice = { pressed += it.id }))
     }
-    compose.onNodeWithText("Table lamp", substring = true).performClick()
+    compose.onNodeWithText("Corner lamp", substring = true).performClick()
     assertEquals(listOf("3"), pressed)
   }
 
@@ -450,24 +450,24 @@ class HubScreenTest {
   /** A whole house, with names as long as real ones. */
   private val house =
       listOf(
-              Triple("Owl lamp", "Nanny’s room", DeviceState.OFF),
-              Triple("Electric blanket", "Back bedroom", DeviceState.OFF),
-              Triple("Bird corner", "Living Room", DeviceState.ON),
-              Triple("Piano", "Living Room", DeviceState.OFFLINE),
-              Triple("Bedside owl", "Back bedroom", DeviceState.OFF),
+              Triple("Moon lamp", "Guest room", DeviceState.OFF),
+              Triple("Towel rail", "Back bedroom", DeviceState.OFF),
+              Triple("Bookcase", "Lounge", DeviceState.ON),
+              Triple("Radio", "Lounge", DeviceState.OFFLINE),
+              Triple("Bedside clock", "Back bedroom", DeviceState.OFF),
               Triple("Sewing lights", "Sewing room", DeviceState.ON),
               Triple("Outside lights", "Front bedroom", DeviceState.ON),
-              Triple("Office lamps", "Office", DeviceState.UNKNOWN),
-              Triple("A3 printer", "Sewing room", DeviceState.ON),
-              Triple("Table lamp", "Living Room", DeviceState.ON),
-              Triple("Christmas tree", "Living Room", DeviceState.OFFLINE))
+              Triple("Desk lamps", "Study", DeviceState.UNKNOWN),
+              Triple("Freezer", "Sewing room", DeviceState.ON),
+              Triple("Corner lamp", "Lounge", DeviceState.ON),
+              Triple("Fairy tree", "Lounge", DeviceState.OFFLINE))
           .mapIndexed { i, (name, room, state) ->
-            val bulb = name == "Table lamp"
+            val bulb = name == "Corner lamp"
             HubDevice(
                 "$i", name, if (bulb) HubIcon.Lamp else HubIcon.Plug, state, if (bulb) 17 else null,
-                fullName = if (name == "Christmas tree") "Christmas tree & Silver lamp" else name,
+                fullName = if (name == "Fairy tree") "Fairy tree & Shelf lamp" else name,
                 room = room, canDim = bulb, canColour = bulb,
-                colour = if (bulb) HubColour.Warm else null, staysOn = name == "A3 printer")
+                colour = if (bulb) HubColour.Warm else null, staysOn = name == "Freezer")
           }
 
   private fun house(
@@ -496,17 +496,17 @@ class HubScreenTest {
               onDeviceHeld = { done += "held ${it.name}" },
               onHouse = { done += "house" }))
     }
-    compose.onNodeWithText("Christmas tree").performScrollTo().performClick()
-    compose.onNodeWithText("Table lamp").performTouchInput { longClick() }
+    compose.onNodeWithText("Fairy tree").performScrollTo().performClick()
+    compose.onNodeWithText("Corner lamp").performTouchInput { longClick() }
     compose.onNodeWithText("5 on").performClick()
-    assertEquals(listOf("Christmas tree", "held Table lamp", "house"), done)
+    assertEquals(listOf("Fairy tree", "held Corner lamp", "house"), done)
   }
 
   @Test fun house_landscape() = house("house-landscape")
 
   @Test fun house_dark() = house("house-dark", state = HouseState(false, house, sync = SyncState.Done(2)))
 
-  @Test fun house_oneRoom() = house("house-one-room", HouseView("Living Room"))
+  @Test fun house_oneRoom() = house("house-one-room", HouseView("Lounge"))
 
   @Test fun house_detail() = house("house-detail", HouseView(device = "9"))
 
@@ -557,23 +557,23 @@ class HubScreenTest {
           view)
     }
     fun took(): List<String> = done.toList().also { done.clear() }
-    compose.onNodeWithText("Bird corner").performClick()
+    compose.onNodeWithText("Bookcase").performClick()
     compose.onNodeWithText("Sync with Tuya").performScrollTo().performClick()
     compose.onNodeWithContentDescription("Turn everything off").performClick()
-    compose.onNodeWithText("4 devices will turn off. A3 printer stays on.").assertIsDisplayed()
+    compose.onNodeWithText("4 devices will turn off. Freezer stays on.").assertIsDisplayed()
     compose.onNodeWithText("Not now").performClick()
-    assertEquals(listOf("Bird corner", "sync"), took())
+    assertEquals(listOf("Bookcase", "sync"), took())
     compose.onNodeWithContentDescription("Turn everything off").performClick()
     compose.onNode(hasText("All off") and !hasContentDescription("Turn", substring = true)).performClick()
-    assertEquals(listOf("off Bird corner, Sewing lights, Outside lights, Table lamp"), took())
+    assertEquals(listOf("off Bookcase, Sewing lights, Outside lights, Corner lamp"), took())
 
-    compose.onNodeWithContentDescription("Turn off everything in Living Room").performScrollTo().performClick()
-    assertEquals(listOf("off Bird corner, Table lamp"), took())
-    compose.onNode(hasText("Office") and isSelectable()).performClick()
-    compose.onNodeWithText("Bird corner").assertDoesNotExist()
+    compose.onNodeWithContentDescription("Turn off everything in Lounge").performScrollTo().performClick()
+    assertEquals(listOf("off Bookcase, Corner lamp"), took())
+    compose.onNode(hasText("Study") and isSelectable()).performClick()
+    compose.onNodeWithText("Bookcase").assertDoesNotExist()
     compose.onNode(hasText("All") and isSelectable()).performClick()
 
-    compose.onNodeWithText("Table lamp").performScrollTo().performTouchInput { longClick() }
+    compose.onNodeWithText("Corner lamp").performScrollTo().performTouchInput { longClick() }
     compose.onNodeWithText("Blue").performClick()
     compose.onNodeWithText("Show on Home").performClick()
     compose.onNodeWithText("Turn off with All off").performClick()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Send your Tuya lights and plugs to the Portal's home screen, over USB.
 
-  ./push_devices.py ~/path/to/devices.json --home "Office lamps" "Table lamp" "Christmas tree & Silver lamp=Christmas tree"
+  ./push_devices.py ~/path/to/devices.json --home "Desk lamps" "Corner lamp" "Fairy tree & Shelf lamp=Fairy tree"
 
 devices.json is the file `python -m tinytuya wizard` writes (devices.example.json shows the parts
 used). --home says which devices come first on Home, in order; the rest follow, and Home scrolls. Add
