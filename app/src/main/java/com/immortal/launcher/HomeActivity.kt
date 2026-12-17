@@ -192,12 +192,14 @@ class HomeActivity : ComponentActivity() {
   /** Whether the app grid is open over the hub's home screen. */
   private val showApps = mutableStateOf(false)
   private val house = mutableStateOf<com.immortal.launcher.hub.HouseView?>(null)
+  private val forecast = mutableStateOf(false)
 
   // Pressing Home always lands on the hub, never on a grid left open.
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     showApps.value = false
     house.value = null
+    forecast.value = false
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -211,7 +213,12 @@ class HomeActivity : ComponentActivity() {
     }
     setContent {
       SampleAppTheme(darkTheme = true) {
-        HubHome(showApps, house, onCall = { launchStockHome() }) {
+        HubHome(
+            showApps,
+            house,
+            forecast,
+            onCall = { launchStockHome() },
+            caller = com.immortal.launcher.hub.MetaCalls(this) { launchStockHome() }.takeIf { it.possible }) {
         LauncherScreen(
             onLaunch = { cn ->
               runCatching {
@@ -264,6 +271,7 @@ class HomeActivity : ComponentActivity() {
     // The user is back on Immortal, so any stock-launcher call handoff is over:
     // allow the photo frame to resume its normal screensaver behaviour.
     DreamPolicy.clearBridge(this)
+    com.immortal.launcher.hub.MetaCalls.stop()
     SettingsGuard.reaffirmScreensaver(this)
     // The user is back on the launcher: end the idle session and, inside the overnight window,
     // arm the touch-renewed "you have the device" session. SleepScheduler owns that policy.

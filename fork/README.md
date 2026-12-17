@@ -8,13 +8,22 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   Do not use `scripts/cut-release.sh`: it edits the root `version.json`.
 - **Home** is `launcher/hub/`, shown by `HomeActivity` in front of upstream's grid, which is untouched
   and opens from "Apps". `HubScreenTest` draws each state to `app/build/hub-screens/`.
-- **Lights and plugs** on Home are Tuya devices, controlled over Wi-Fi with no cloud and no other computer.
+- **Lights and plugs** on Home are Tuya devices, controlled over Wi-Fi with no other computer.
   `hub/TuyaProtocol.kt` is ported from TinyTuya; `tuya-vectors.json` holds messages recorded from it
   with a made-up key. Send the device list with `provisioning/push_devices.py`; it holds the local
   keys, so the app moves it into private storage and it must never be committed. The same script sends the
   Tuya sign-in if there is one, and the app then brings names, rooms and keys up to date every six
-  hours, and at once when a device stops accepting its key (`hub/TuyaCloud.kt`). Switching devices
-  never goes through the account.
+  hours, and at once when a device stops accepting its key (`hub/TuyaCloud.kt`). A device the Portal
+  cannot reach over Wi-Fi is controlled through the account instead (`BackupLink`) until it is back in
+  reach. Tuya limits requests, so such a device is read every ten minutes, and after each tap.
+- **Calls**: Meta's apps refuse to be started by anyone else, so a favourite on Home opens Meta's Home and
+  presses the same person there, through the accessibility service (`hub/Calls.kt`). That screen is read
+  only for the few seconds after a call button is tapped. "Add favourites" reads who they are; the names
+  stay in the app's private storage.
+- **Weather** (`hub/WeatherScreen.kt`) opens by tapping the weather on Home. Open-Meteo, Celsius, mph.
+- **Photo frame**: Meta's Home makes itself the screensaver when it opens; `SettingsGuard.watchScreensaver`
+  takes it back at once.
+- **Movement** is in `hub/HubMotion.kt` and follows Android's animation setting.
 - **House** (`hub/HouseScreen.kt`) lists every device by room, with brightness and colour on press and hold,
   All off, and a button to sync with Tuya at once. Home shows every device not hidden there, those sent
   with `--home` first, and scrolls. Choices made on the Portal are kept when the list is sent again.

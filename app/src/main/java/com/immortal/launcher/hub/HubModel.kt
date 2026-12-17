@@ -54,6 +54,8 @@ data class HubWeather(
     val sunrise: Int,
     val sunset: Int,
     val fetchedAt: Long,
+    /** The rest of the forecast, for the weather screen. */
+    val detail: WeatherDetail? = null,
 ) {
   val condition: String
     get() = condition(code, day)
@@ -64,12 +66,32 @@ data class HubWeather(
   fun isFresh(now: Long): Boolean = now - fetchedAt < 3 * 3_600_000L
 }
 
-/** One request for everything Home shows. Celsius by design, not by locale. */
+data class WeatherDetail(
+    val feels: Int,
+    val humidity: Int,
+    /** In miles an hour, as British forecasts have it. */
+    val wind: Int,
+    val windFrom: String,
+    val hours: List<WeatherHour>,
+    val days: List<WeatherDay>,
+)
+
+/** [rain] is the chance of it, as a percentage. */
+data class WeatherHour(val label: String, val code: Int, val day: Boolean, val temp: Int, val rain: Int)
+
+data class WeatherDay(val label: String, val code: Int, val high: Int, val low: Int, val rain: Int)
+
+internal fun clockTime(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
+
+/** One request for everything shown. Celsius and miles an hour by design, not by locale. */
 internal fun weatherUrl(lat: Double, lon: Double): String =
     "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-        "&current=temperature_2m,weather_code,is_day" +
-        "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset" +
-        "&forecast_days=1&temperature_unit=celsius&timezone=auto"
+        "&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m," +
+        "wind_speed_10m,wind_direction_10m" +
+        "&hourly=temperature_2m,weather_code,is_day,precipitation_probability" +
+        "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code," +
+        "precipitation_probability_max" +
+        "&forecast_days=7&temperature_unit=celsius&wind_speed_unit=mph&timezone=auto"
 
 internal fun parseWeather(json: String, now: Long): HubWeather {
   val root = JSONObject(json)
@@ -89,7 +111,45 @@ internal fun parseWeather(json: String, now: Long): HubWeather {
       day = current.getInt("is_day") == 1,
       sunrise = minutes("sunrise"),
       sunset = minutes("sunset"),
-      fetchedAt = now)
+      fetchedAt = now,
+      detail = runCatching { parseDetail(current, root.getJSONObject("hourly"), daily) }.getOrNull())
+}
+
+private fun parseDetail(current: JSONObject, hourly: JSONObject, daily: JSONObject): WeatherDetail {
+  fun JSONObject.whole(key: String, i: Int) =
+      getJSONArray(key).optDouble(i, 0.0).let { if (it.isNaN()) 0 else it.roundToInt() }
+  val thisHour = current.getString("time").take(13) // "2026-12-17T18"
+  val times = hourly.getJSONArray("time")
+  val start = (0 until times.length()).first { times.getString(it).take(13) >= thisHour }
+  val hours =
+      (start until min(start + 24, times.length())).map { i ->
+        WeatherHour(
+            if (i == start) "Now" else times.getString(i).substringAfter('T'),
+            hourly.whole("weather_code", i),
+            hourly.whole("is_day", i) == 1,
+            hourly.whole("temperature_2m", i),
+            hourly.whole("precipitation_probability", i))
+      }
+  val dates = daily.getJSONArray("time")
+  val date = SimpleDateFormat("yyyy-MM-dd", Locale.UK)
+  val name = SimpleDateFormat("EEE", Locale.UK)
+  val days =
+      (0 until dates.length()).map { i ->
+        WeatherDay(
+            if (i == 0) "Today" else name.format(date.parse(dates.getString(i))!!),
+            daily.whole("weather_code", i),
+            daily.whole("temperature_2m_max", i),
+            daily.whole("temperature_2m_min", i),
+            daily.whole("precipitation_probability_max", i))
+      }
+  val points = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+  return WeatherDetail(
+      feels = current.getDouble("apparent_temperature").roundToInt(),
+      humidity = current.getInt("relative_humidity_2m"),
+      wind = current.getDouble("wind_speed_10m").roundToInt(),
+      windFrom = points[(current.getDouble("wind_direction_10m") / 45).roundToInt() % 8],
+      hours = hours,
+      days = days)
 }
 
 /** Words for an Open-Meteo weather code. */

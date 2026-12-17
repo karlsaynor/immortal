@@ -51,6 +51,9 @@ object RemoteInput {
     service = null
   }
 
+  /** The connected service, for [com.immortal.launcher.hub.Calls]. */
+  internal fun host(): AccessibilityService? = service
+
   /** True when an accessibility service is connected and can perform actions. */
   fun available(): Boolean = service != null
 

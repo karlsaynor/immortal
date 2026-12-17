@@ -7,12 +7,21 @@
 
 package com.immortal.launcher.hub
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -39,11 +48,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -53,12 +62,15 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
@@ -91,10 +103,16 @@ data class HubState(
     val devices: List<HubDevice>? = emptyList(),
     /** How the whole house stands, on the button that opens it. Null with nothing to open. */
     val house: String? = null,
+    /** Favourites to call in one tap. Null where calls cannot be made this way. */
+    val people: List<HubPerson>? = null,
 )
 
 data class HubActions(
     val onCall: () -> Unit = {},
+    val onPerson: (HubPerson) -> Unit = {},
+    /** Asks Meta's Home who the favourites are. */
+    val onFindPeople: () -> Unit = {},
+    val onWeather: () -> Unit = {},
     val onApps: () -> Unit = {},
     val onDevice: (HubDevice) -> Unit = {},
     val onDeviceHeld: (HubDevice) -> Unit = {},
@@ -133,26 +151,30 @@ private fun Landscape(state: HubState, actions: HubActions) {
             Label("${c.hour}:${c.minute}", 290, 0.8f, FontWeight.Light, spacing = -0.05f, modifier = Modifier.offset(x = (-14).dp))
             Label("${c.day} ${c.date}", 40, 1.2f)
           }
-          if (state.player != null) {
-            Column(Modifier.width(448.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
-              state.weather?.let { WeatherRow(it) }
-              Player(state.player, actions, artSize = 184.dp, row = false)
-            }
-          } else {
-            state.weather?.let {
-              WeatherColumn(it, icon = 104.dp, temp = 148, condition = 32, range = 26, gap = 14.dp)
+          Swap(state.player, { it != null }, Alignment.TopEnd) { player ->
+            if (player != null) {
+              Column(Modifier.width(448.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+                state.weather?.let { WeatherRow(it, actions.onWeather) }
+                Player(player, actions, artSize = 184.dp, row = false)
+              }
+            } else {
+              state.weather?.let {
+                WeatherColumn(
+                    it, icon = 104.dp, temp = 148, condition = 32, range = 26, gap = 14.dp, actions.onWeather)
+              }
             }
           }
         }
         Devices(state.devices, actions, rows = 1, columns = 6, margin = 56.dp, face = 132.dp, glyph = 63.dp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Pill("Call", HubIcon.Phone, onPress = actions.onCall)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              state.house?.let { Pill(it, HubIcon.Home, "All devices, $it", onPress = actions.onHouse) }
-              Pill("Apps", HubIcon.Apps, onPress = actions.onApps)
+            People(state.people, actions, 12.dp, Modifier.weight(1f)) { p, onPress ->
+              if (p != null) PersonPill(p, onPress) else MorePeople(state.people.isNullOrEmpty(), onPress)
             }
+            state.house?.let { Pill(it, HubIcon.Home, "All devices, $it", onPress = actions.onHouse) }
+            Pill("Apps", HubIcon.Apps, onPress = actions.onApps)
           }
         }
       }
@@ -181,7 +203,7 @@ private fun Portrait(state: HubState, actions: HubActions) {
                     }
                     state.weather?.let {
                       WeatherColumn(
-                          it, icon = 100.dp, temp = 140, condition = 31, range = 25, gap = 6.dp)
+                          it, icon = 100.dp, temp = 140, condition = 31, range = 25, gap = 6.dp, actions.onWeather)
                     }
                   }
             }
@@ -189,8 +211,17 @@ private fun Portrait(state: HubState, actions: HubActions) {
         Devices(state.devices, actions, rows = 2, columns = 3, margin = 52.dp, face = 114.dp, glyph = 54.dp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Shortcut("Call", HubIcon.Phone, actions.onCall)
+            People(state.people, actions, 8.dp, Modifier.weight(1f)) { p, onPress ->
+              if (p != null) PersonShortcut(p, onPress)
+              else
+                  Shortcut(
+                      if (state.people.isNullOrEmpty()) "Add favourites" else "Update",
+                      HubIcon.AddPerson,
+                      onPress,
+                      "Update favourites".takeUnless { state.people.isNullOrEmpty() })
+            }
             state.house?.let { Shortcut("Devices", HubIcon.Home, actions.onHouse) }
             Shortcut("Apps", HubIcon.Apps, actions.onApps)
           }
@@ -261,8 +292,13 @@ internal fun Modifier.press(
   val source = remember { MutableInteractionSource() }
   val pressed by source.collectIsPressedAsState()
   val focused by source.collectIsFocusedAsState()
+  val give by animateFloatAsState(if (pressed) 1f else 0f, spring(0.6f, 900f), label = "press")
   val ring = if (focused) LocalHubColours.current.accentText else Color.Transparent
-  alpha(if (pressed) 0.75f else 1f)
+  graphicsLayer {
+        alpha = 1 - 0.25f * give.coerceIn(0f, 1f)
+        scaleX = 1 - 0.05f * give
+        scaleY = scaleX
+      }
       .border(4.dp, ring, shape)
       .combinedClickable(
           source,
@@ -276,10 +312,17 @@ internal fun Modifier.press(
 private fun HubWeather.spoken() =
     "Weather. $temp degrees, ${condition.lowercase()}, high $high, low $low"
 
+private fun Modifier.opens(w: HubWeather, onPress: () -> Unit) =
+    press(onPress = onPress).clearAndSetSemantics {
+      contentDescription = w.spoken()
+      role = Role.Button
+      onClick("Open the forecast") { onPress(); true }
+    }
+
 @Composable
-private fun WeatherRow(w: HubWeather) {
+private fun WeatherRow(w: HubWeather, onPress: () -> Unit) {
   Row(
-      Modifier.fitWidth().clearAndSetSemantics { contentDescription = w.spoken() },
+      Modifier.fitWidth().opens(w, onPress),
       horizontalArrangement = Arrangement.spacedBy(20.dp),
       verticalAlignment = Alignment.CenterVertically) {
         HubGlyph(weatherIcon(w.code, w.day), 88.dp, 1.2f, LocalHubColours.current.ink)
@@ -299,9 +342,10 @@ private fun WeatherColumn(
     condition: Int,
     range: Int,
     gap: Dp,
+    onPress: () -> Unit,
 ) {
   Column(
-      Modifier.clearAndSetSemantics { contentDescription = w.spoken() },
+      Modifier.opens(w, onPress),
       verticalArrangement = Arrangement.spacedBy(gap),
       horizontalAlignment = Alignment.End) {
         Row(
@@ -316,6 +360,106 @@ private fun WeatherColumn(
       }
 }
 
+/** Swaps one thing for another with a fade, when what [of] makes of it changes. */
+@Composable
+internal fun <T> Swap(
+    now: T,
+    of: (T) -> Any?,
+    align: Alignment = Alignment.TopStart,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+  AnimatedContent(
+      now,
+      modifier,
+      transitionSpec = { fadeIn(tween(260, 90)) togetherWith fadeOut(tween(160)) using null },
+      contentAlignment = align,
+      label = "swap",
+      contentKey = of) {
+        content(it)
+      }
+}
+
+/** The favourites, in a strip that scrolls when there are many, then the way to bring them up to date. */
+@Composable
+private fun People(
+    people: List<HubPerson>?,
+    actions: HubActions,
+    gap: Dp,
+    modifier: Modifier,
+    button: @Composable (HubPerson?, () -> Unit) -> Unit,
+) {
+  if (people == null) {
+    Spacer(modifier)
+    return
+  }
+  val scroll = rememberScrollState()
+  Row(
+      modifier.fadingEnds(scroll, 48.dp).springy(Orientation.Horizontal).horizontalScroll(scroll),
+      horizontalArrangement = Arrangement.spacedBy(gap)) {
+        people.forEach { p -> key(p.name) { button(p) { actions.onPerson(p) } } }
+        button(null, actions.onFindPeople)
+      }
+}
+
+@Composable
+private fun Initial(p: HubPerson, size: Dp, text: Int) {
+  val c = LocalHubColours.current
+  Box(Modifier.size(size).background(c.accent, CircleShape), contentAlignment = Alignment.Center) {
+    Label(p.initial, text, 1.2f, FontWeight.SemiBold, c.onAccent)
+  }
+}
+
+@Composable
+private fun PersonPill(p: HubPerson, onPress: () -> Unit) {
+  val c = LocalHubColours.current
+  Row(
+      Modifier.height(84.dp)
+          .press(CircleShape, onPress = onPress)
+          .clearAndSetSemantics {
+            contentDescription = "Call ${p.name}"
+            role = Role.Button
+            onClick { onPress(); true }
+          }
+          .border(2.dp, c.outline, CircleShape)
+          .padding(start = 11.dp, end = 26.dp),
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      verticalAlignment = Alignment.CenterVertically) {
+        Initial(p, 62.dp, 28)
+        Label(p.short, 26, 1.2f, FontWeight.Medium)
+      }
+}
+
+@Composable
+private fun MorePeople(first: Boolean, onPress: () -> Unit) {
+  if (first) {
+    Pill("Add favourites", HubIcon.AddPerson, onPress = onPress)
+    return
+  }
+  Box(
+      Modifier.size(84.dp).press(CircleShape, onPress = onPress).semantics {
+        contentDescription = "Update favourites"
+      },
+      contentAlignment = Alignment.Center) {
+        HubGlyph(HubIcon.AddPerson, 36.dp, 1.5f, LocalHubColours.current.inkMuted)
+      }
+}
+
+@Composable
+private fun PersonShortcut(p: HubPerson, onPress: () -> Unit) {
+  Column(
+      Modifier.width(104.dp).press(onPress = onPress).clearAndSetSemantics {
+        contentDescription = "Call ${p.name}"
+        role = Role.Button
+        onClick { onPress(); true }
+      },
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally) {
+        Initial(p, 88.dp, 38)
+        Label(p.short, 22, 1.2f, FontWeight.Medium, clip = true)
+      }
+}
+
 @Composable
 private fun Player(p: PlayerView, actions: HubActions, artSize: Dp, row: Boolean) {
   val colours = LocalHubColours.current
@@ -323,20 +467,28 @@ private fun Player(p: PlayerView, actions: HubActions, artSize: Dp, row: Boolean
       Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(24.dp),
       verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(artSize).clip(RoundedCornerShape(20.dp)).background(colours.control),
-            contentAlignment = Alignment.Center) {
-              if (p.art != null)
+        Swap(
+            p.art,
+            { it },
+            Alignment.Center,
+            Modifier.size(artSize).clip(RoundedCornerShape(20.dp)).background(colours.control)) { art ->
+            Box(Modifier.size(artSize), contentAlignment = Alignment.Center) {
+              if (art != null)
                   Image(
-                      p.art,
+                      art,
                       contentDescription = "Album cover",
                       contentScale = ContentScale.Crop,
                       modifier = Modifier.fillMaxSize())
               else HubGlyph(HubIcon.Speaker, artSize * 0.45f, 1.2f, colours.inkMuted)
             }
+        }
         Column(Modifier.weight(1f)) {
-          Label(p.title, 30, 1.15f, FontWeight.SemiBold, clip = true)
-          if (p.artist.isNotBlank()) Label(p.artist, 24, 1.25f, clip = true)
+          Swap(p, { it.title to it.artist }) {
+            Column {
+              Label(it.title, 30, 1.15f, FontWeight.SemiBold, clip = true)
+              if (it.artist.isNotBlank()) Label(it.artist, 24, 1.25f, clip = true)
+            }
+          }
           Label(p.source, 21, 1.3f, colour = colours.inkMuted, clip = true)
           if (!row) {
             Transport(
@@ -356,6 +508,7 @@ private fun Transport(
     arrangement: Arrangement.Horizontal,
 ) {
   val colours = LocalHubColours.current
+  val progress by animateFloatAsState(p.progress, tween(700), label = "progress")
   Row(modifier, horizontalArrangement = arrangement, verticalAlignment = Alignment.CenterVertically) {
     Skip("Previous track", HubIcon.Previous, actions.onPrevious)
     Box(
@@ -366,12 +519,12 @@ private fun Transport(
           Canvas(Modifier.fillMaxSize()) {
             val ring = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
             drawCircle(colours.track, 43.dp.toPx(), style = Stroke(5.dp.toPx()))
-            if (p.progress > 0f) {
+            if (progress > 0f) {
               val inset = 3.dp.toPx()
               drawArc(
                   colours.accentText,
                   startAngle = -90f,
-                  sweepAngle = 360f * p.progress,
+                  sweepAngle = 360f * progress,
                   useCenter = false,
                   topLeft = Offset(inset, inset),
                   size =
@@ -381,7 +534,9 @@ private fun Transport(
             }
             drawCircle(colours.accent, 36.dp.toPx())
           }
-          HubGlyph(if (p.playing) HubIcon.Pause else HubIcon.Play, 36.dp, 2f, colours.onAccent)
+          Swap(p.playing, { it }) {
+            HubGlyph(if (it) HubIcon.Pause else HubIcon.Play, 36.dp, 2f, colours.onAccent)
+          }
         }
     Skip("Next track", HubIcon.Next, actions.onNext)
   }
@@ -442,11 +597,25 @@ private fun Devices(
   // so that it plainly scrolls.
   BoxWithConstraints(Modifier.bleed(margin)) {
     val each = (maxWidth - margin) / (columns + 0.5f) - 6.dp
+    val scroll = rememberScrollState()
+    val pitch = with(LocalDensity.current) { (each + 6.dp).toPx() }
+    val width = constraints.maxWidth.toFloat()
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = margin),
+        Modifier.springy(Orientation.Horizontal)
+            .horizontalScroll(scroll, flingBehavior = gliding(scroll, pitch))
+            .padding(horizontal = margin),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          devices.chunked(rows).forEach { column ->
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+          devices.chunked(rows).forEachIndexed { i, column ->
+            Column(
+                // Grows as it comes in from the edge of the screen.
+                Modifier.graphicsLayer {
+                  val left = margin.toPx() + i * pitch - scroll.value
+                  val away = pastEdge(left, size.width, width)
+                  alpha = 1 - 0.5f * away
+                  scaleX = 1 - 0.2f * away
+                  scaleY = scaleX
+                },
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
               column.forEach { d ->
                 Dial(d, face, glyph, Modifier.width(each), onHold = { actions.onDeviceHeld(d) }) {
                   actions.onDevice(d)
@@ -466,6 +635,14 @@ internal fun Modifier.bleed(margin: Dp): Modifier = layout { measurable, constra
   layout(constraints.maxWidth, content.height) { content.place(-extra, 0) }
 }
 
+/** Lets content run into the screen's margin on the left only. */
+internal fun Modifier.bleedStart(margin: Dp): Modifier = layout { measurable, constraints ->
+  val extra = margin.roundToPx()
+  val width = constraints.maxWidth + extra
+  val content = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(constraints.maxWidth, content.height) { content.place(-extra, 0) }
+}
+
 @Composable
 internal fun Dial(
     d: HubDevice,
@@ -479,6 +656,12 @@ internal fun Dial(
   val c = LocalHubColours.current
   val on = d.state == DeviceState.ON
   val offline = d.state == DeviceState.OFFLINE
+  val fill by
+      animateColorAsState(
+          if (on) c.accent else if (offline) c.control.copy(alpha = 0f) else c.control, tween(280), label = "face")
+  val ink by
+      animateColorAsState(
+          if (on) c.onAccent else if (offline) c.offline else c.ink, tween(280), label = "ink")
   Column(
       modifier.press(role = Role.Switch, onHold = onHold, onPress = onPress).semantics(mergeDescendants = true) {
         stateDescription = d.label
@@ -486,8 +669,9 @@ internal fun Dial(
       horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(face)
+                .breathing(d.changing)
                 .clip(CircleShape)
-                .background(if (on) c.accent else if (offline) Color.Transparent else c.control)
+                .background(fill)
                 .drawBehind {
                   if (offline) {
                     val w = 3.dp.toPx()
@@ -504,7 +688,7 @@ internal fun Dial(
                   if (offline) HubIcon.Offline else d.icon,
                   glyph,
                   1.4f,
-                  if (on) c.onAccent else if (offline) c.offline else c.ink)
+                  ink)
             }
         Spacer(Modifier.height(gap))
         Label(d.name, 26, 1.2f, FontWeight.Medium, clip = true)
@@ -556,10 +740,11 @@ internal fun Pill(
 }
 
 @Composable
-private fun Shortcut(text: String, icon: HubIcon, onPress: () -> Unit) {
+private fun Shortcut(text: String, icon: HubIcon, onPress: () -> Unit, spoken: String? = null) {
   val c = LocalHubColours.current
   Column(
-      Modifier.press(onPress = onPress),
+      Modifier.press(onPress = onPress)
+          .then(spoken?.let { Modifier.semantics { contentDescription = it } } ?: Modifier),
       verticalArrangement = Arrangement.spacedBy(8.dp),
       horizontalAlignment = Alignment.CenterHorizontally) {
         Box(

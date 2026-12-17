@@ -7,7 +7,21 @@
 
 package com.immortal.launcher.hub
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -125,7 +139,6 @@ fun HouseScreen(state: HouseState, actions: HouseActions, view: HouseView = reme
 private fun House(state: HouseState, actions: HouseActions, view: HouseView, wide: Boolean) {
   val devices = state.devices.orEmpty()
   val rooms = roomsOf(devices)
-  val shown = rooms.filter { it.name == view.room }.ifEmpty { rooms }
   val margin = if (wide) 56.dp else 52.dp
   Column(Modifier.fillMaxSize().padding(start = margin, top = 32.dp, end = margin)) {
     Row(
@@ -169,7 +182,10 @@ private fun House(state: HouseState, actions: HouseActions, view: HouseView, wid
               }
       else -> {
         if (rooms.size > 1) Tabs(rooms, view, margin)
-        Rooms(shown, rooms.size > shown.size, state, actions, view, wide, margin)
+        Swap(view.room, { it }) { room ->
+          val these = rooms.filter { it.name == room }.ifEmpty { rooms }
+          Rooms(these, rooms.size > these.size, state, actions, view, wide, margin)
+        }
       }
     }
   }
@@ -177,7 +193,7 @@ private fun House(state: HouseState, actions: HouseActions, view: HouseView, wid
 
 /** Back and Home, here at the top in place of the floating control. Both lead to the hub's home. */
 @Composable
-private fun Navigation(onBack: () -> Unit) {
+internal fun Navigation(onBack: () -> Unit) {
   val c = LocalHubColours.current
   Row(
       Modifier.clip(CircleShape)
@@ -206,6 +222,7 @@ private fun Tabs(rooms: List<HubRoom>, view: HouseView, margin: Dp) {
   Box(Modifier.padding(top = 8.dp)) {
     Row(
         Modifier.bleed(margin)
+            .springy(Orientation.Horizontal)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = margin),
         horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -252,6 +269,7 @@ private fun Rooms(
   Column(
       Modifier.bleed(margin)
           .fillMaxSize()
+          .springy(Orientation.Vertical)
           .verticalScroll(rememberScrollState())
           .padding(
               start = margin, top = if (wide) 16.dp else 12.dp, end = margin, bottom = 40.dp)) {
@@ -403,24 +421,53 @@ private fun Notice(
 private fun Sheets(state: HouseState, actions: HouseActions, view: HouseView, wide: Boolean) {
   val devices = state.devices.orEmpty()
   val device = devices.firstOrNull { it.id == view.device }
-  when {
-    device != null ->
-        Sheet(side = wide, onClose = { view.back() }) { Detail(device, actions) { view.back() } }
-    view.confirming && turnsOff(devices).isNotEmpty() ->
-        Sheet(onClose = { view.back() }) {
-          AllOff(devices, onClose = { view.back() }) {
-            view.back()
-            actions.onAllOff(turnsOff(devices))
-          }
+  val open =
+      when {
+        device != null -> Open.Device(device)
+        view.confirming && turnsOff(devices).isNotEmpty() -> Open.AllOff(devices)
+        state.firstTime && devices.isNotEmpty() -> Open.FirstTime
+        else -> null
+      }
+  // Holds on to what a closing sheet was showing until it has gone.
+  AnimatedContent(
+      open,
+      Modifier.fillMaxSize(),
+      transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) using null },
+      label = "sheet",
+      contentKey = { if (it is Open.Device) it.device.id else it?.javaClass }) { sheet ->
+        when (sheet) {
+          null -> Box(Modifier.fillMaxSize())
+          is Open.Device ->
+              Sheet(side = wide, onClose = { view.back() }) {
+                Detail(sheet.device, actions) { view.back() }
+              }
+          is Open.AllOff ->
+              Sheet(onClose = { view.back() }) {
+                AllOff(sheet.devices, onClose = { view.back() }) {
+                  view.back()
+                  actions.onAllOff(turnsOff(sheet.devices))
+                }
+              }
+          Open.FirstTime -> Sheet(onClose = actions.onGotIt) { FirstTime(actions.onGotIt) }
         }
-    state.firstTime && devices.isNotEmpty() ->
-        Sheet(onClose = actions.onGotIt) { FirstTime(actions.onGotIt) }
-  }
+      }
+}
+
+private sealed interface Open {
+  class Device(val device: HubDevice) : Open
+
+  class AllOff(val devices: List<HubDevice>) : Open
+
+  object FirstTime : Open
 }
 
 /** A panel over the screen, from the right when [side] and otherwise from the bottom. */
 @Composable
-private fun Sheet(side: Boolean = false, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun AnimatedVisibilityScope.Sheet(
+    side: Boolean = false,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
   val c = LocalHubColours.current
   Box(
       Modifier.fillMaxSize()
@@ -436,8 +483,18 @@ private fun Sheet(side: Boolean = false, onClose: () -> Unit, content: @Composab
             if (side) RoundedCornerShape(topStart = 40.dp, bottomStart = 40.dp)
             else RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)
         Box(
-            (if (side) Modifier.width(560.dp).fillMaxHeight()
-                else Modifier.widthIn(max = 800.dp).fillMaxWidth())
+            (if (side)
+                    Modifier.animateEnterExit(
+                            slideInHorizontally(spring(0.9f, 500f)) { it },
+                            slideOutHorizontally(tween(220)) { it })
+                        .width(560.dp)
+                        .fillMaxHeight()
+                else
+                    Modifier.animateEnterExit(
+                            slideInVertically(spring(0.9f, 500f)) { it },
+                            slideOutVertically(tween(220)) { it })
+                        .widthIn(max = 800.dp)
+                        .fillMaxWidth())
                 // Touches here are not for the scrim behind.
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
                 .background(c.surfaceRaised, shape)
@@ -500,13 +557,15 @@ private fun Toggle(on: Boolean, label: String, onPress: () -> Unit) {
 @Composable
 private fun Switch(on: Boolean) {
   val c = LocalHubColours.current
+  val along by animateDpAsState(if (on) 48.dp else 0.dp, spring(0.7f, 700f), label = "switch")
+  val fill by animateColorAsState(if (on) c.accent else c.control, tween(200), label = "switch")
   Box(
       Modifier.size(104.dp, 56.dp)
-          .background(if (on) c.accent else c.control, CircleShape)
+          .background(fill, CircleShape)
           .border(3.dp, if (on) c.accent else c.outline, CircleShape)
           .padding(10.dp)) {
         Box(
-            Modifier.offset(x = if (on) 48.dp else 0.dp)
+            Modifier.offset(x = along)
                 .size(36.dp)
                 .background(if (on) c.onAccent else c.ink, CircleShape),
             contentAlignment = Alignment.Center) {

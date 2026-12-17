@@ -66,6 +66,38 @@ class HubModelTest {
   }
 
   @Test
+  fun weather_hasTheNextDay_fromThisHour_andTheWeek() {
+    val hours = (0 until 168).map { "\"2026-12-%02dT%02d:00\"".format(17 + it / 24, it % 24) }
+    fun each(n: Int, of: (Int) -> Any?) = (0 until n).map(of).joinToString(",", "[", "]")
+    val w =
+        parseWeather(
+            """{"current":{"time":"2026-12-17T18:45","temperature_2m":8.6,"weather_code":61,"is_day":0,
+                "apparent_temperature":5.5,"relative_humidity_2m":81,"wind_speed_10m":12.4,"wind_direction_10m":231},
+                "hourly":{"time":$hours,"temperature_2m":${each(168) { it }},"weather_code":${each(168) { 3 }},
+                "is_day":${each(168) { 0 }},"precipitation_probability":${each(168) { if (it == 20) null else 40 }}},
+                "daily":{"time":${each(7) { "\"2026-12-${17 + it}\"" }},"weather_code":${each(7) { 3 }},
+                "temperature_2m_max":${each(7) { 10 + it }},"temperature_2m_min":${each(7) { it }},
+                "precipitation_probability_max":${each(7) { 10 * it }},
+                "sunrise":${each(7) { "\"2026-12-17T08:01\"" }},"sunset":${each(7) { "\"2026-12-17T15:52\"" }}}}""",
+            now)
+    assertEquals(listOf(9, 10, 0), listOf(w.temp, w.high, w.low))
+    val d = w.detail!!
+    assertEquals(listOf<Any>(6, 81, 12, "SW"), listOf(d.feels, d.humidity, d.wind, d.windFrom))
+    assertEquals(24, d.hours.size)
+    assertEquals(listOf("Now", "19:00", "20:00"), d.hours.take(3).map { it.label })
+    assertEquals(listOf(18, 19, 20), d.hours.take(3).map { it.temp })
+    assertEquals(listOf(40, 40, 0), d.hours.take(3).map { it.rain })
+    assertEquals(listOf("Today", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"), d.days.map { it.label })
+    assertEquals(WeatherDay("Fri", 3, 11, 1, 10), d.days[1])
+  }
+
+  @Test
+  fun clockTimes_areWrittenInFull() {
+    assertEquals("08:01", clockTime(481))
+    assertEquals("15:52", clockTime(952))
+  }
+
+  @Test
   fun weather_usesCelsius_andTheDevicesPlace() {
     val url = weatherUrl(51.5, -0.1)
     assertTrue(url.contains("temperature_unit=celsius"))

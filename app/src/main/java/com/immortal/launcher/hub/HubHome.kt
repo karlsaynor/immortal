@@ -17,6 +17,13 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,15 +72,37 @@ internal object HubCache {
   var player: HubPlayer? = null
 }
 
+/** The way to Meta's Home for calls: to look at it, to ring someone, or to find the favourites. */
+interface Caller {
+  fun open()
+
+  fun ring(person: HubPerson)
+
+  fun findPeople()
+}
+
+private sealed interface Showing {
+  object Apps : Showing
+
+  object Home : Showing
+
+  object Forecast : Showing
+
+  class AllDevices(val view: HouseView) : Showing
+}
+
 /**
  * The hub in front of Immortal's own launcher. Home is [HubScreen]; "Apps" opens [apps], which is
- * upstream's grid unchanged, and [house] holds the open [HouseScreen]. The Home button clears both.
+ * upstream's grid unchanged, [house] holds the open [HouseScreen] and [forecast] is whether the
+ * [WeatherScreen] is. The Home button clears them all.
  */
 @Composable
 fun HubHome(
     showApps: MutableState<Boolean>,
     house: MutableState<HouseView?> = remember { mutableStateOf(null) },
-    onCall: () -> Unit,
+    forecast: MutableState<Boolean> = remember { mutableStateOf(false) },
+    onCall: () -> Unit = {},
+    caller: Caller? = null,
     apps: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -84,48 +113,80 @@ fun HubHome(
         TimerStore.addListener(listener)
         awaitDispose { TimerStore.removeListener(listener) }
       }
-  if (showApps.value || ringing) {
-    BackHandler { showApps.value = false }
+  val now by rememberMinute(context)
+  val weather by rememberWeather(context)
+  val hub = rememberDevices(context)
+  val devices = hub.value?.devices?.collectAsState()?.value
+  val light = isLight(minuteOfDay(now), weather?.sunrise ?: 7 * 60, weather?.sunset ?: 19 * 60)
+  val fresh = weather?.takeIf { it.isFresh(now) }
+  val showing =
+      when {
+        showApps.value || ringing -> Showing.Apps
+        house.value != null -> Showing.AllDevices(house.value!!)
+        forecast.value -> Showing.Forecast
+        else -> Showing.Home
+      }
+  AnimatedContent(
+      showing,
+      Modifier.fillMaxSize().background(if (light) HubLight.surface else HubDark.surface),
+      transitionSpec = {
+        // Going in, the new screen comes forward; coming back, it recedes to show Home again.
+        val inwards = targetState != Showing.Home
+        (fadeIn(tween(240)) + scaleIn(tween(300), if (inwards) 0.94f else 1.04f)) togetherWith
+            (fadeOut(tween(200)) + scaleOut(tween(300), if (inwards) 1.04f else 0.94f)) using null
+      },
+      label = "screen",
+      contentKey = { it.javaClass }) { screen ->
+        when (screen) {
+          Showing.Apps -> Apps(ringing, { showApps.value = false }, apps)
+          is Showing.AllDevices -> House(screen.view, hub, devices, light) { house.value = null }
+          Showing.Forecast -> {
+            BackHandler { forecast.value = false }
+            WeatherScreen(light, fresh, remember { Weather.cachedCity(context) }) {
+              forecast.value = false
+            }
+          }
+          Showing.Home -> {
+            val people = caller?.let { Calls.favourites(context).collectAsState().value }
+            HubScreen(
+                HubState(
+                    clock = clockText(now),
+                    light = light,
+                    weather = fresh,
+                    player = rememberPlayer(context),
+                    devices = (if (hub.looked) devices.orEmpty() else devices)?.let(::onHome),
+                    house = devices?.ifEmpty { null }?.let(::devicesSummary),
+                    people = people?.let(::people)),
+                HubActions(
+                    onCall = { caller?.open() ?: onCall() },
+                    onPerson = { caller?.ring(it) },
+                    onFindPeople = { caller?.findPeople() },
+                    onWeather = { forecast.value = true },
+                    onApps = { showApps.value = true },
+                    onDevice = { hub.value?.press(it.id) },
+                    onDeviceHeld = { house.value = HouseView(device = it.id) },
+                    onHouse = { house.value = HouseView() },
+                    onPlayPause = NowPlayingHub::playPause,
+                    onPrevious = NowPlayingHub::previous,
+                    onNext = NowPlayingHub::next))
+          }
+        }
+      }
+}
+
+@Composable
+private fun Apps(ringing: Boolean, onClose: () -> Unit, apps: @Composable () -> Unit) {
+    BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().background(HubDark.surface)) {
       Box(Modifier.weight(1f)) { apps() }
       if (!ringing) {
         CompositionLocalProvider(LocalHubColours provides HubDark) {
           Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), Alignment.Center) {
-            Pill("Home", HubIcon.Home) { showApps.value = false }
+            Pill("Home", HubIcon.Home, onPress = onClose)
           }
         }
       }
     }
-    return
-  }
-
-  val now by rememberMinute(context)
-  val weather by rememberWeather(context)
-  val hub = rememberDevices(context)
-  val devices = hub.value?.devices?.collectAsState()?.value
-  val minute = minuteOfDay(now)
-  val light = isLight(minute, weather?.sunrise ?: 7 * 60, weather?.sunset ?: 19 * 60)
-  house.value?.let { view ->
-    House(view, hub, devices, light) { house.value = null }
-    return
-  }
-  HubScreen(
-      HubState(
-          clock = clockText(now),
-          light = light,
-          weather = weather?.takeIf { it.isFresh(now) },
-          player = rememberPlayer(context),
-          devices = (if (hub.looked) devices.orEmpty() else devices)?.let(::onHome),
-          house = devices?.ifEmpty { null }?.let(::devicesSummary)),
-      HubActions(
-          onCall = onCall,
-          onApps = { showApps.value = true },
-          onDevice = { hub.value?.press(it.id) },
-          onDeviceHeld = { house.value = HouseView(device = it.id) },
-          onHouse = { house.value = HouseView() },
-          onPlayPause = NowPlayingHub::playPause,
-          onPrevious = NowPlayingHub::previous,
-          onNext = NowPlayingHub::next))
 }
 
 @Composable

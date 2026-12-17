@@ -206,6 +206,120 @@ class HubScreenTest {
     assertEquals(listOf("call", "apps", "pause", "previous", "next"), pressed)
   }
 
+  // --- calls -----------------------------------------------------------------------
+
+  private val people = people(listOf("Ana Smith", "Ben Smith", "Ana Jones", "Cat", "Maximilian Brown", "Dan"))
+
+  @Test
+  fun landscape_people() =
+      check("landscape-people", HubState(clock, true, rain, player, house, "5 on", people))
+
+  @Test
+  fun landscape_twoPeople() =
+      check("landscape-two-people", HubState(clock, false, rain, null, house, "11 on", people.take(2)))
+
+  @Test
+  fun landscape_nobodyYet() =
+      check("landscape-nobody-yet", HubState(clock, true, rain, null, house, "5 on", emptyList()))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_people() =
+      check("portrait-people", HubState(clock, false, rain, player, house, "5 on", people))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_nobodyYet() =
+      check("portrait-nobody-yet", HubState(clock, true, rain, null, house, "5 on", emptyList()))
+
+  @Test
+  fun people_andTheWeather_canBeTapped() {
+    val done = mutableListOf<String>()
+    compose.setContent {
+      HubScreen(
+          HubState(clock, true, rain, null, house, "5 on", people),
+          HubActions(
+              onPerson = { done += it.name },
+              onFindPeople = { done += "find" },
+              onWeather = { done += "weather" }))
+    }
+    compose.onNodeWithContentDescription("Call Ana Smith").performClick()
+    compose.onNodeWithContentDescription("Call Dan").performScrollTo().performClick()
+    compose.onNodeWithContentDescription("Update favourites").performScrollTo().performClick()
+    compose.onNodeWithContentDescription("Weather.", substring = true).performClick()
+    assertEquals(listOf("Ana Smith", "Dan", "find", "weather"), done)
+  }
+
+  // --- weather ---------------------------------------------------------------------
+
+  private fun forecast(code: Int, day: Boolean, temp: Int = 9) =
+      HubWeather(
+          temp, temp + 2, temp - 3, code, day, 481, 952, System.currentTimeMillis(),
+          WeatherDetail(
+              feels = temp - 4,
+              humidity = 81,
+              wind = 12,
+              windFrom = "SW",
+              hours =
+                  List(24) {
+                    WeatherHour(
+                        if (it == 0) "Now" else "%02d:00".format((18 + it) % 24),
+                        listOf(code, 3, 0)[it / 4 % 3], it in 14..21, temp + listOf(0, -1, -3, -2, 1, 2)[it / 4],
+                        listOf(80, 45, 5)[it / 4 % 3])
+                  },
+              days =
+                  listOf("Today", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed").mapIndexed { i, name ->
+                    WeatherDay(name, listOf(code, 3, 0, 61, 71, 45, 2)[i], temp + 2 + i % 3, temp - 3 - i % 4, i * 15)
+                  }))
+
+  private fun weather(name: String, light: Boolean, w: HubWeather?) =
+      check(name) { WeatherScreen(light, w, "Lincoln") {} }
+
+  @Test fun weather_rain() = weather("weather-rain", true, forecast(61, true))
+
+  @Test fun weather_sun() = weather("weather-sun", true, forecast(0, true, 24))
+
+  @Test fun weather_snow() = weather("weather-snow", true, forecast(75, true, -8))
+
+  @Test fun weather_cloud() = weather("weather-cloud", true, forecast(3, true))
+
+  @Test fun weather_fog() = weather("weather-fog", true, forecast(45, true))
+
+  @Test fun weather_night() = weather("weather-night", false, forecast(0, false))
+
+  @Test fun weather_withoutTheRest() = weather("weather-short", true, rain)
+
+  @Test fun weather_none() = weather("weather-none", false, null)
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun weather_portrait() = weather("weather-portrait", true, forecast(80, true, -10))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun weather_portrait_factsAreBelowTheTemperature() {
+    compose.setContent { WeatherScreen(true, forecast(80, true, -10), "Lincoln") {} }
+    fun box(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    assertTrue(box("High -8°, low -13°").bottom <= box("Feels like").top + 4)
+    assertTrue(box("Lincoln").top >= 116) // clear of Back and Home
+  }
+
+  @Test
+  fun tappingTheWeather_opensIt_andHomeOrBackLeaves() {
+    HubCache.weather = forecast(61, true)
+    compose.setContent { HubHome(mutableStateOf(false), onCall = {}) { Text("the grid") } }
+    fun open() = compose.onNodeWithContentDescription("Weather.", substring = true).performClick()
+    open()
+    compose.onNodeWithText("Humidity").assertIsDisplayed()
+    compose.onNodeWithText("Apps").assertDoesNotExist()
+    compose.onNodeWithContentDescription("Home").performClick()
+    compose.onNodeWithText("Humidity").assertDoesNotExist()
+    open()
+    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    compose.onNodeWithText("Humidity").assertDoesNotExist()
+    compose.onNodeWithText("Apps").assertIsDisplayed()
+  }
+
   // --- more devices than fit, and the House screen ---------------------------------
 
   /** A whole house, with names as long as real ones. */
