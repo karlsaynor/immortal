@@ -22,7 +22,7 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   Meta's card is not as expected, nothing is pressed and the cover lifts. Those screens are read only for
   the few seconds after a call button is tapped. "Add favourites" reads who they are; the names stay in
   the app's private storage.
-- **After a call**, however it began, Home comes back about two seconds later. `AfterCall` goes by which app is
+- **After a call**, however it began, Home comes straight back, under the same cover. `AfterCall` goes by which app is
   in front and whether a call has the sound, and never reads the call screen.
 - **Weather** (`hub/WeatherScreen.kt`) opens by tapping the weather on Home. Open-Meteo, Celsius, mph.
 - **Photo frame**: Meta's Home makes itself the screensaver when it opens; `SettingsGuard.watchScreensaver`

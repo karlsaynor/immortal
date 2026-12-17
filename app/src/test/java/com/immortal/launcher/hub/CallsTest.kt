@@ -136,13 +136,16 @@ class CallsTest {
   }
 
   @Test
-  fun theCoverStays_untilTheCallIsConnecting() {
+  fun theCoverStays_untilTheCallScreenIsThere_andConnecting() {
     val screen = FakeCard(*card)
     val task = RingTask("Ana Smith", CallWay.Video)
     assertEquals(CallStep.Wait, task.run(FakeHome(first), screen, 4))
     assertEquals(1, screen.pressed.size)
-    screen.inCall = true
-    assertEquals(CallStep.Done, task.step(FakeHome(first), screen))
+    screen.inCall = true // the sound can start while the card is still in front
+    assertEquals(CallStep.Wait, task.run(FakeHome(first), screen, 6))
+    screen.front = "com.facebook.aloha.app.whatsapp"
+    assertEquals(CallStep.Wait, task.step(FakeHome(first), screen))
+    assertEquals(CallStep.Done, task.run(FakeHome(first), screen, 3))
   }
 
   @Test
@@ -199,25 +202,50 @@ class CallsTest {
   private val metaHome = "com.facebook.alohaapps.launcher"
   private val ours = "com.immortal.launcher"
 
-  private fun AfterCall.looks(n: Int, front: String?, inCall: Boolean) = List(n) { step(front, inCall) }
+  private fun AfterCall.looks(n: Int, front: String?, inCall: Boolean) = List(n) { step(inCall) { front } }
 
   @Test
-  fun whenACallEnds_itGoesHome_afterAMomentToReadWhy() {
+  fun whenACallEnds_itGoesHomeAtOnce() {
+    for (left in listOf(whatsapp, metaHome)) {
+      val after = AfterCall()
+      assertTrue(after.looks(60, whatsapp, true).all { it == AfterStep.Watch })
+      assertEquals(AfterStep.GoHome, after.looks(2, left, false).last())
+    }
+  }
+
+  @Test
+  fun duringACall_whatIsInFrontIsNotAskedFor() {
     val after = AfterCall()
-    assertTrue((after.looks(60, whatsapp, true)).all { it == AfterStep.Watch })
-    val steps = after.looks(8, whatsapp, false)
-    assertEquals(AfterStep.Watch, steps[1])
-    assertTrue(AfterStep.GoHome in steps)
+    after.looks(1, whatsapp, false)
+    repeat(20) { after.step(true) { error("not needed") } }
+  }
+
+  @Test
+  fun theCoverLifts_onceHomeHasSettled() {
+    val after = AfterCall()
+    after.looks(3, whatsapp, true)
+    after.looks(2, metaHome, false)
+    val steps = after.looks(12, ours, false)
+    assertEquals(AfterStep.Watch, steps.first())
+    assertEquals(1, steps.count { it == AfterStep.Settled })
   }
 
   @Test
   fun metaPuttingItsOwnHomeUpAfterwards_isSentHomeToo() {
     val after = AfterCall()
     after.looks(3, whatsapp, true)
-    after.looks(6, whatsapp, false)
-    assertFalse(AfterStep.GoHome in after.looks(3, ours, false))
-    assertTrue(AfterStep.GoHome in after.looks(5, metaHome, false))
-    assertEquals(AfterStep.Stop, after.looks(40, ours, false).last())
+    after.looks(2, whatsapp, false)
+    after.looks(2, ours, false)
+    assertEquals(AfterStep.GoHome, after.step(false) { metaHome })
+    assertTrue(AfterStep.Settled in after.looks(12, ours, false))
+    assertEquals(AfterStep.Stop, after.looks(120, ours, false).last())
+  }
+
+  @Test
+  fun itAsksAgain_ifHomeDoesNotCome() {
+    val after = AfterCall()
+    after.looks(3, whatsapp, true)
+    assertTrue(after.looks(14, metaHome, false).count { it == AfterStep.GoHome } in 2..4)
   }
 
   @Test
@@ -225,7 +253,7 @@ class CallsTest {
     val after = AfterCall()
     after.looks(3, whatsapp, true)
     after.looks(3, "com.spotify.music", true)
-    val steps = after.looks(60, "com.spotify.music", false)
+    val steps = after.looks(120, "com.spotify.music", false)
     assertFalse(AfterStep.GoHome in steps)
     assertEquals(AfterStep.Stop, steps.last())
   }
@@ -234,16 +262,25 @@ class CallsTest {
   fun aBriefDropInTheSound_isNotTheEnd() {
     val after = AfterCall()
     after.looks(3, whatsapp, true)
-    after.looks(2, whatsapp, false)
+    assertEquals(AfterStep.Watch, after.step(false) { whatsapp })
     after.looks(3, whatsapp, true)
-    assertEquals(AfterStep.Watch, after.step(whatsapp, false))
+    assertEquals(AfterStep.Watch, after.step(false) { whatsapp })
+  }
+
+  @Test
+  fun aCallThatWasNotOverAfterAll_isUncovered() {
+    val after = AfterCall()
+    after.looks(3, whatsapp, true)
+    after.looks(2, whatsapp, false)
+    assertEquals(AfterStep.Settled, after.step(true) { whatsapp })
+    assertEquals(AfterStep.Watch, after.step(true) { whatsapp })
   }
 
   @Test
   fun aCallingAppOpenedWithoutACall_isNotWatchedOnceLeft() {
     val after = AfterCall()
     assertTrue(after.looks(20, whatsapp, false).all { it == AfterStep.Watch })
-    assertEquals(AfterStep.Stop, after.step(metaHome, false))
+    assertEquals(AfterStep.Stop, after.step(false) { metaHome })
   }
 
   @Test

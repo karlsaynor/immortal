@@ -42,8 +42,16 @@ internal object CallCover {
   private var view: View? = null
   private var manager: WindowManager? = null
 
-  fun show(title: String, line: String, initial: String?, light: Boolean, onCancel: () -> Unit) {
+  fun show(
+      title: String,
+      line: String,
+      initial: String?,
+      light: Boolean,
+      atOnce: Boolean = false,
+      onCancel: (() -> Unit)? = null,
+  ) {
     val service = RemoteInput.host() ?: return
+    if (atOnce && view?.tag == title && view?.alpha == 1f) return
     remove()
     val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     val cover = build(service, title, line, initial, if (light) HubLight else HubDark, onCancel)
@@ -60,8 +68,10 @@ internal object CallCover {
         .onSuccess {
           view = cover
           manager = wm
-          cover.alpha = 0f
-          cover.animate().alpha(1f).setDuration(FADE_MS / 2).start()
+          if (!atOnce) {
+            cover.alpha = 0f
+            cover.animate().alpha(1f).setDuration(FADE_MS / 2).start()
+          }
           main.postDelayed(leave, LONGEST_MS)
         }
         .onFailure { Log.w("ImmortalHub", "no call cover", it) }
@@ -98,7 +108,7 @@ internal object CallCover {
       line: String,
       initial: String?,
       c: HubColours,
-      onCancel: () -> Unit,
+      onCancel: (() -> Unit)?,
   ): View {
     val screen = context.resources.displayMetrics
     val scale = designScale(screen.widthPixels.toFloat(), screen.heightPixels.toFloat())
@@ -119,6 +129,7 @@ internal object CallCover {
           if (Build.VERSION.SDK_INT >= 26) fontVariationSettings = "'wght' $weight"
         }
     return LinearLayout(context).apply {
+      tag = title
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER
       setBackgroundColor(c.surface.toArgb())
@@ -132,7 +143,8 @@ internal object CallCover {
         face.breathe()
       }
       add(words(title, 48, 400, c.ink), wrap, wrap, 36)
-      add(words(line, 26, 400, c.inkMuted), wrap, wrap, 12)
+      if (line.isNotEmpty()) add(words(line, 26, 400, c.inkMuted), wrap, wrap, 12)
+      if (onCancel == null) return@apply
       val cancel =
           words("Cancel", 26, 500, c.ink).apply {
             setPadding(px(48), 0, px(48), 0)

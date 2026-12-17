@@ -70,6 +70,10 @@ private const val SEEN_HOUSE = "seen_house"
 internal object HubCache {
   var weather: HubWeather? = null
   var player: HubPlayer? = null
+
+  /** Whether Home would be light just now. */
+  fun light(now: Long = System.currentTimeMillis()) =
+      isLight(minuteOfDay(now), weather?.sunrise ?: 7 * 60, weather?.sunset ?: 19 * 60)
 }
 
 /** The way to Meta's Home for calls: to look at it, to ring someone, or to find the favourites. */

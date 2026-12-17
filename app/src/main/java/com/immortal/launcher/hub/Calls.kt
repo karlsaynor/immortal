@@ -144,6 +144,7 @@ internal class RingTask(
   private var pressed = false
   private var looks = 0
   private var ready = 0
+  private var connected = 0
   private var unclear = 0
 
   fun step(home: CallScreen, card: CardScreen): CallStep {
@@ -153,9 +154,12 @@ internal class RingTask(
       found = true
       return CallStep.Wait
     }
-    if (card.inCall) return CallStep.Done
-    // The call screen can stop to ask for something first, such as the camera.
-    if (card.front in CALLING_APPS) return if (++ready >= READY) CallStep.Done else CallStep.Wait
+    if (card.front in CALLING_APPS) {
+      // The call screen can stop to ask for something first, such as the camera.
+      ready++
+      if (card.inCall) connected++
+      return if (connected >= CONNECTED || ready >= READY) CallStep.Done else CallStep.Wait
+    }
     if (++looks > MAX_LOOKS) return CallStep.Choose
     if (pressed) return CallStep.Wait
     val buttons = card.buttons() ?: return CallStep.Wait
@@ -171,59 +175,89 @@ internal class RingTask(
 
   private companion object {
     const val MAX_LOOKS = 24
-    const val READY = 6
+    const val READY = 8
+    const val CONNECTED = 3
     const val UNCLEAR = 4
   }
 }
 
 internal enum class AfterStep {
   Watch,
+  /** Cover the screen and go Home. */
   GoHome,
+  /** Nothing more to hide. */
+  Settled,
   Stop,
 }
 
 /**
  * Brings Home back when a call is over. Goes by which app is in front and whether a call has the
- * sound, so it never needs to look at the call itself. Stepped twice a second, only from when a
- * calling app comes to the front.
+ * sound, so it never needs to look at the call itself. Stepped every [Calls.AFTER_EVERY_MS], only
+ * from when a calling app comes to the front.
  */
 internal class AfterCall {
   private var begun = false
   private var ended = 0
+  private var covered = false
   private var home = false
+  private var again = 0
+  private var settled = 0
 
-  fun step(front: String?, inCall: Boolean): AfterStep {
+  fun step(inCall: Boolean, front: () -> String?): AfterStep {
     if (inCall) {
       begun = true
       ended = 0
       home = false
-      return AfterStep.Watch
+      again = 0
+      return if (covered) AfterStep.Settled.also { covered = false } else AfterStep.Watch
     }
-    if (!begun) return if (front == null || front in CALLING_APPS) AfterStep.Watch else AfterStep.Stop
+    if (!begun) {
+      val app = front()
+      return if (app == null || app in CALLING_APPS) AfterStep.Watch else AfterStep.Stop
+    }
     if (++ended > MAX_LOOKS) return AfterStep.Stop
-    if (ended < READ_WHY) return AfterStep.Watch
-    // Meta can put its own Home up a little later, over ours.
-    val meta = front == META_HOME || !home && (front == META_CARD || front in CALLING_APPS)
-    if (front != null && !meta) home = true
-    return if (meta && (ended - READ_WHY) % AGAIN == 0) AfterStep.GoHome else AfterStep.Watch
+    if (ended < CERTAIN) return AfterStep.Watch
+    val app = front()
+    // Meta puts its own Home up when a call is over, sometimes after ours.
+    if (app == META_HOME || !home && (app == META_CARD || app in CALLING_APPS)) {
+      covered = true
+      settled = 0
+      if (again > 0) {
+        again--
+        return AfterStep.Watch
+      }
+      again = AGAIN
+      return AfterStep.GoHome
+    }
+    if (app == null) return AfterStep.Watch
+    home = true
+    again = 0
+    if (!covered || ++settled < SETTLED) return AfterStep.Watch
+    covered = false
+    return AfterStep.Settled
   }
 
   private companion object {
-    const val READ_WHY = 5
-    const val AGAIN = 3
-    const val MAX_LOOKS = 30
+    const val CERTAIN = 2
+    const val AGAIN = 5
+    const val SETTLED = 6
+    const val MAX_LOOKS = 100
   }
 }
 
 internal object Calls {
   private const val EVERY_MS = 250L
-  private const val AFTER_EVERY_MS = 500L
+  const val AFTER_EVERY_MS = 150L
   private const val PREFS = "hub_people"
   private const val NAMES = "favourites"
   private val main = Handler(Looper.getMainLooper())
   private val names = MutableStateFlow<List<String>?>(null)
   private var running: Runnable? = null
   private var after: Runnable? = null
+  /** Whether the cover is up to hide the end of a call, and so is not for Home to take down. */
+  var leaving = false
+    private set
+
 
   fun favourites(context: Context): StateFlow<List<String>?> {
     if (names.value == null) {
@@ -276,9 +310,14 @@ internal object Calls {
           object : Runnable {
             override fun run() {
               val host = RemoteInput.host()
-              val step = host?.let { task.step(frontApp(it), inCall(it)) } ?: AfterStep.Stop
+              val step = host?.let { task.step(inCall(it)) { frontApp(it) } } ?: AfterStep.Stop
               if (step == AfterStep.GoHome) {
+                leaving = true
+                CallCover.show("Call ended", "", null, HubCache.light(), atOnce = true)
                 host?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+              } else if (step != AfterStep.Watch && leaving) {
+                leaving = false
+                CallCover.hide()
               }
               if (step == AfterStep.Stop) after = null else main.postDelayed(this, AFTER_EVERY_MS)
             }
@@ -297,6 +336,7 @@ internal object Calls {
   fun stopAfter() {
     after?.let(main::removeCallbacks)
     after = null
+    leaving = false
   }
 
   private fun save(context: Context, found: List<String>) {
@@ -390,7 +430,7 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
   override fun ring(person: HubPerson, way: CallWay, light: Boolean) {
     val task = RingTask(person.name, way, CallCover::noCancel)
     val line = if (way == CallWay.Video) "Starting a video call" else "Starting an audio call"
-    CallCover.show("Calling ${person.short}", line, person.initial, light, ::goHome)
+    CallCover.show("Calling ${person.short}", line, person.initial, light, onCancel = ::goHome)
     openHome()
     Calls.ring(task) {
       CallCover.hide()
@@ -400,7 +440,7 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
   }
 
   override fun findPeople(light: Boolean) {
-    CallCover.show("Finding your favourites", "This takes a few seconds", null, light, ::goHome)
+    CallCover.show("Finding your favourites", "This takes a few seconds", null, light, onCancel = ::goHome)
     openHome()
     Calls.find(context) {
       if (it == CallStep.NotFound) say("Couldn’t read your favourites. Please try again.")
@@ -424,7 +464,7 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
     /** Whoever was being looked for, nobody is waiting for them now. */
     fun stop() {
       Calls.stop()
-      CallCover.hide()
+      if (!Calls.leaving) CallCover.hide()
     }
   }
 }
