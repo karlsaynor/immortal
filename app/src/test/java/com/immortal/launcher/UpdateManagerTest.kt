@@ -53,4 +53,11 @@ class UpdateManagerTest {
         UpdateManager.cacheBust("https://x/version.json?a=1", 42),
     )
   }
+
+  /** Upstream's builds are signed with another key and lack this fork's changes. */
+  @Test
+  fun updates_comeFromThisFork_notUpstream() {
+    assertTrue(UpdateManager.updateUrl.contains("/karlsaynor/immortal/"))
+    assertTrue(UpdateManager.updateUrl.endsWith("/fork/version.json"))
+  }
 }

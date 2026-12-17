@@ -1,0 +1,15 @@
+# This fork
+
+Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immortal) for one Portal Mini.
+
+- **Self-update** reads `fork/version.json`, never upstream's `version.json` in the repo root. Upstream
+  merges change the root file freely and have no effect here. To offer the Portal an update, publish a
+  release containing `immortal.apk`, then raise `versionCode` in `fork/version.json` to match it.
+  Do not use `scripts/cut-release.sh`: it edits the root `version.json`.
+- **Home** is `launcher/hub/`, shown by `HomeActivity` in front of upstream's grid, which is untouched
+  and opens from "Apps". `HubScreenTest` draws each state to `app/build/hub-screens/`.
+- **Floating Back and Home** is on by default here; on the `floating-nav-control` branch, meant for
+  upstream, it is off.
+- **Signing**: every build uses the key in `~/.immortal-signing/`, which is not in this repo. Without
+  that key the Portal cannot be updated, only wiped and reinstalled.
+- **Merging upstream**: `git fetch upstream && git merge upstream/main`.
