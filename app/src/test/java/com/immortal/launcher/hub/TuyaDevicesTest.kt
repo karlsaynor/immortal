@@ -89,12 +89,12 @@ class TuyaDevicesTest {
     val dir = kotlin.io.path.createTempDirectory().toFile()
     val pushed = java.io.File(dir, "pushed")
     val private = java.io.File(dir, "private")
-    assertEquals(false, HubDevices.take(pushed, private))
+    assertEquals(false, HubDevices.take(pushed, private, ::parseDevices))
     pushed.writeText("[${entry("a")}]")
-    assertEquals(true, HubDevices.take(pushed, private))
+    assertEquals(true, HubDevices.take(pushed, private, ::parseDevices))
     assertEquals(false, pushed.exists())
     pushed.writeText("half a fi")
-    assertEquals(false, HubDevices.take(pushed, private))
+    assertEquals(false, HubDevices.take(pushed, private, ::parseDevices))
     assertEquals("a", parseDevices(private.readText()).single().name)
     dir.deleteRecursively()
   }
@@ -149,6 +149,7 @@ class TuyaDevicesTest {
   private class FakeLink : TuyaLink {
     val on = mutableMapOf<String, Boolean>()
     val down = mutableSetOf<String>()
+    val oldKeys = mutableSetOf<String>()
     val asked = mutableListOf<String>()
     var slow = 0L
     var found = listOf<Announcement>()
@@ -157,6 +158,7 @@ class TuyaDevicesTest {
     override fun exchange(device: TuyaDevice, power: Boolean?): Map<String, Any> {
       synchronized(asked) { asked += "${device.name} $power" }
       Thread.sleep(slow)
+      if (device.key in oldKeys) throw NotUnderstood(IOException("wrong key?"))
       if (device.name in down && device.ip == "10.0.0.1") throw IOException("no answer")
       power?.let { on[device.name] = it }
       return mapOf("1" to (on[device.name] ?: false))
@@ -168,7 +170,7 @@ class TuyaDevicesTest {
   private val link = FakeLink()
 
   private fun hub(vararg names: String, saved: (List<TuyaDevice>) -> Unit = {}) =
-      DeviceHub(names.map { one(entry(it)) }, link, scope, saved)
+      DeviceHub(names.map { one(entry(it)) }, link, scope, onMoved = saved)
 
   private fun DeviceHub.label(name: String) = devices.value.single { it.name == name }.label
 
@@ -254,7 +256,7 @@ class TuyaDevicesTest {
             return link.exchange(device, power)
           }
         }
-    val hub = DeviceHub(listOf(one(entry("a")), one(entry("b"))), stuck, scope, {})
+    val hub = DeviceHub(listOf(one(entry("a")), one(entry("b"))), stuck, scope, onMoved = {})
     scope.launch { hub.watch() }
     runBlocking { withTimeout(1000) { while (hub.label("b") != "Off") delay(5) } }
     hub.press("b")
@@ -280,6 +282,69 @@ class TuyaDevicesTest {
     val hub = hub("a")
     runBlocking { repeat(4) { hub.check("a") } }
     assertEquals(1, link.searches)
+  }
+
+  // --- with the Tuya account ------------------------------------------------------
+
+  private val oldKey = "0123456789abcdef"
+  private val newKey = "fedcba9876543210"
+  private var time = 0L
+  private var syncs = 0
+
+  private fun syncedHub(fresh: () -> List<TuyaDevice>) =
+      DeviceHub(
+          listOf(one(entry("a")), one(entry("b"))),
+          link,
+          scope,
+          { syncs++; fresh() },
+          { time }) {}
+
+  private fun rekeyed() = listOf(one(entry("a")).copy(key = newKey), one(entry("b")))
+
+  @Test
+  fun aChangedKey_isFetchedAndUsed_withoutAsking() {
+    link.oldKeys += oldKey
+    link.on["a"] = true
+    val hub = syncedHub { rekeyed() }
+    runBlocking { hub.check("a") }
+    eventually { hub.label("a") == "On" }
+    assertEquals(1, syncs)
+    assertEquals(0, link.searches) // it answered, so there is no need to look for it
+  }
+
+  @Test
+  fun tappingADeviceWhoseKeyChanged_stillSwitchesIt() {
+    val hub = syncedHub { rekeyed() }
+    runBlocking { hub.check("a") }
+    link.oldKeys += oldKey
+    hub.press("a")
+    eventually { hub.label("a") == "On" }
+    assertTrue("a true" in link.asked)
+  }
+
+  @Test
+  fun whenTheAccountIsNoHelp_itIsAskedLessAndLess() {
+    link.oldKeys += oldKey
+    val hub = syncedHub { throw IOException("expired") }
+    runBlocking {
+      repeat(6 * 60 * 24) { // a day, checking every ten seconds
+        hub.check("a")
+        time += 10_000
+      }
+    }
+    assertTrue("$syncs syncs in a day", syncs in 8..13)
+    assertEquals("Offline", hub.label("a"))
+  }
+
+  @Test
+  fun namesAreUpdated_andDeletedDevicesLeave() {
+    link.oldKeys += oldKey
+    val hub = syncedHub { listOf(rekeyed()[0].copy(shortName = "Hall")) }
+    runBlocking { hub.check("a") }
+    eventually { hub.devices.value.map { it.label to it.name } == listOf("Off" to "Hall") }
+    hub.press("id-b") // a tap that was already on its way does no harm
+    runBlocking { hub.check("b") }
+    assertEquals(1, hub.devices.value.size)
   }
 
   // --- over a real socket -------------------------------------------------------
@@ -315,6 +380,25 @@ class TuyaDevicesTest {
       device(listOf("ack", "push"), listOf("reply")) { lan, d ->
         assertEquals(true, lan.exchange(d, true)["1"])
       }
+
+  @Test
+  fun overTheNetwork_aWrongKey_isToldApartFromNothingThere() {
+    ServerSocket(0).use { server ->
+      thread(isDaemon = true) {
+        runCatching {
+          while (true) server.accept().use { s ->
+            TuyaCodec("x", "0123456789abcdef", "3.3").read(DataInputStream(s.getInputStream()))
+            s.getOutputStream().write(bytes("reply"))
+            Thread.sleep(50)
+          }
+        }
+      }
+      val d = one(entry("a")).copy(ip = "127.0.0.1", key = newKey)
+      assertThrows(NotUnderstood::class.java) {
+        LanLink(server.localPort, patienceMs = 500).exchange(d, null)
+      }
+    }
+  }
 
   @Test
   fun overTheNetwork_nothingThere_givesUpInGoodTime() {

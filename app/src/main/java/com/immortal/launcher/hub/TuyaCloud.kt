@@ -1,0 +1,170 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+package com.immortal.launcher.hub
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Names, rooms and keys from the Tuya account. Strictly optional: devices are always controlled over
+// the local network, so if the account cannot be reached the saved list carries on working.
+
+/** Sign-in for a Tuya developer project, as TinyTuya's tinytuya.json has it. */
+internal class TuyaAccount(val host: String, val id: String, val secret: String, val device: String)
+
+internal fun parseAccount(json: String): TuyaAccount =
+    JSONObject(json).let {
+      TuyaAccount(
+          host(it.getString("apiRegion")),
+          it.getString("apiKey"),
+          it.getString("apiSecret"),
+          it.optString("apiDeviceID"))
+    }
+
+private fun host(region: String): String =
+    when (region.lowercase()) {
+      "eu" -> "openapi.tuyaeu.com"
+      "eu-w", "we" -> "openapi-weaz.tuyaeu.com"
+      "us", "az" -> "openapi.tuyaus.com"
+      "us-e", "ue" -> "openapi-ueaz.tuyaus.com"
+      "in" -> "openapi.tuyain.com"
+      "sg" -> "openapi-sg.iotbing.com"
+      "cn" -> "openapi.tuyacn.com"
+      else -> throw IOException("Unknown Tuya region $region")
+    }
+
+/** What the account says, by device id. [rooms] is null when it would not say. */
+internal class CloudNews(
+    val names: Map<String, String>,
+    val rooms: Map<String, String>?,
+    val keys: Map<String, String>,
+)
+
+internal class TuyaCloud(
+    private val account: TuyaAccount,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val get: (url: String, headers: Map<String, String>) -> String = ::httpGet,
+) {
+  private var token = ""
+
+  /** Blocks. [known] are devices of ours, any of which can tell us whose account this is. */
+  fun fetch(known: List<String>): CloudNews {
+    token = ""
+    token = (ask("/v1.0/token?grant_type=1") as JSONObject).getString("access_token")
+    val user =
+        (listOf(account.device) + known)
+            .filter { it.isNotBlank() }
+            .firstNotNullOfOrNull { id ->
+              runCatching { (ask("/v1.0/devices/$id") as JSONObject).getString("uid") }.getOrNull()
+            } ?: throw IOException("the account would not describe any of the devices")
+    val devices = (ask("/v1.0/users/$user/devices") as JSONArray).objects()
+    fun all(field: String) =
+        devices
+            .filter { it.optString("id").isNotEmpty() && it.optString(field).isNotEmpty() }
+            .associate { it.getString("id") to it.getString(field) }
+    // Anything but a 16 character key could not be right, and would replace one that might be.
+    return CloudNews(
+        all("name"), runCatching { rooms(user) }.getOrNull(), all("local_key").filterValues { it.length == 16 })
+  }
+
+  private fun rooms(user: String): Map<String, String> {
+    val found = HashMap<String, String>()
+    for (home in (ask("/v1.0/users/$user/homes") as JSONArray).objects()) {
+      val path = "/v1.0/homes/${home.get("home_id")}/rooms"
+      val rooms = ask(path).let { if (it is JSONObject) it.optJSONArray("rooms") else it as JSONArray }
+      for (room in rooms?.objects().orEmpty()) {
+        for (d in (ask("$path/${room.get("room_id")}/devices") as JSONArray).objects()) {
+          found[d.optString("id").ifEmpty { d.optString("device_id") }] = room.getString("name")
+        }
+      }
+    }
+    return found
+  }
+
+  private fun ask(path: String): Any {
+    val reply =
+        try {
+          JSONObject(get("https://${account.host}$path", headers(path)))
+        } catch (e: org.json.JSONException) {
+          throw IOException("Tuya's answer was unreadable")
+        }
+    if (!reply.optBoolean("success"))
+        throw IOException("Tuya refused: ${reply.optString("code")} ${reply.optString("msg")}")
+    return reply.opt("result") ?: throw IOException("Tuya's answer was empty")
+  }
+
+  private fun headers(path: String): Map<String, String> {
+    val time = now().toString()
+    val nothing = MessageDigest.getInstance("SHA-256").digest(ByteArray(0)).hex()
+    val sign =
+        Mac.getInstance("HmacSHA256").run {
+          init(SecretKeySpec(account.secret.toByteArray(), "HmacSHA256"))
+          doFinal("${account.id}$token${time}GET\n$nothing\n\n$path".toByteArray()).hex().uppercase()
+        }
+    val signed =
+        mapOf("client_id" to account.id, "t" to time, "sign_method" to "HMAC-SHA256", "sign" to sign)
+    return if (token.isEmpty()) signed else signed + ("access_token" to token)
+  }
+}
+
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+
+private fun httpGet(url: String, headers: Map<String, String>): String {
+  val c = URL(url).openConnection() as HttpURLConnection
+  try {
+    c.connectTimeout = 10_000
+    c.readTimeout = 10_000
+    headers.forEach(c::setRequestProperty)
+    return (if (c.responseCode < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText()
+        ?: throw IOException("Tuya answered ${c.responseCode}")
+  } finally {
+    c.disconnect()
+  }
+}
+
+/** The devices file brought up to date, and what changed in words that never include a key. */
+internal class Merged(val json: String, val changes: List<String>)
+
+/**
+ * Only a device's name, room and key are ever taken from the account. Devices it no longer lists are
+ * dropped, unless that would be more than half of them, which looks more like a bad answer.
+ */
+internal fun mergeNews(json: String, news: CloudNews): Merged {
+  val changes = mutableListOf<String>()
+  val devices = JSONArray(json).objects()
+  for (d in devices) {
+    val id = d.getString("id")
+    val name = d.getString("name")
+    news.names[id]?.takeIf { it != name }?.let {
+      d.put("name", it)
+      d.remove("short_name") // it was short for the old name
+      changes += "$name is now called $it"
+    }
+    news.keys[id]?.takeIf { it != d.getString("key") }?.let {
+      d.put("key", it)
+      changes += "new key for $name"
+    }
+    news.rooms?.let { rooms ->
+      val room = rooms[id].orEmpty()
+      if (room != d.optString("room")) {
+        d.put("room", room)
+        changes += "$name is now in ${room.ifEmpty { "no room" }}"
+      }
+    }
+  }
+  val (kept, gone) = devices.partition { it.getString("id") in news.names }
+  if (gone.isEmpty() || gone.size * 2 > devices.size) return Merged(JSONArray(devices).toString(), changes)
+  return Merged(JSONArray(kept).toString(), changes + gone.map { "${it.getString("name")} was deleted" })
+}

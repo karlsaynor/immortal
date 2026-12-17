@@ -21,6 +21,7 @@ import java.net.SocketTimeoutException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -133,8 +134,14 @@ internal fun homeDevices(all: List<TuyaDevice>): List<TuyaDevice> =
 
 // --- talking to them --------------------------------------------------------------
 
+/** The device is there but its answer made no sense, or it gave none: most often its key changed. */
+internal class NotUnderstood(cause: IOException) : IOException(cause.message, cause)
+
 internal interface TuyaLink {
-  /** Switches the device if [power] is given, then returns its raw state. Blocks. */
+  /**
+   * Switches the device if [power] is given, then returns its raw state. Blocks. Throws
+   * [NotUnderstood] when the device was reached but could not be talked to.
+   */
   fun exchange(device: TuyaDevice, power: Boolean?): Map<String, Any>
 
   /** Listens for devices announcing where they are. Blocks for several seconds. */
@@ -158,7 +165,13 @@ internal class LanLink(
       if (e !is IOException) throw e
       // They take one connection at a time, so a clash with the Mac or a phone is normal.
       Thread.sleep(1000)
-      connect(device.ip).use { talk(it, device, power) }
+      connect(device.ip).use {
+        try {
+          talk(it, device, power)
+        } catch (e: IOException) {
+          throw NotUnderstood(e)
+        }
+      }
     }
   }
 
@@ -257,23 +270,36 @@ internal class LanLink(
 /**
  * Keeps [devices] true and carries out taps. Each device is talked to on its own, one thing at a
  * time, so one that is unplugged never holds up the screen or the rest.
+ *
+ * [refresh] brings the whole list up to date from the Tuya account, or is null without one. It is
+ * used now and then, and at once when a device stops making sense, since a plug that is set up again
+ * in the phone app gets a new key.
  */
 internal class DeviceHub(
     list: List<TuyaDevice>,
     private val link: TuyaLink,
     private val scope: CoroutineScope,
+    private val refresh: (() -> List<TuyaDevice>)? = null,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onMoved: (List<TuyaDevice>) -> Unit,
 ) {
   private class Entry(@Volatile var device: TuyaDevice) {
     val lock = Mutex()
     @Volatile var misses = 0
     @Volatile var pressed = false
+    /** Deleted in the phone app. */
+    @Volatile var gone = false
+    /** How often the account has been asked on its behalf since it last made sense. */
+    @Volatile var asked = 0
   }
 
   private val entries = list.map(::Entry)
   private val byId = entries.associateBy { it.device.id }
   private val searching = Mutex()
   private var searchedAt: Long? = null
+  private val syncing = Mutex()
+  private var syncedAt: Long? = null
+  @Volatile private var syncDue: Long? = null
 
   private val shown =
       MutableStateFlow(list.map { HubDevice(it.id, it.shortName, it.icon, DeviceState.UNKNOWN) })
@@ -283,10 +309,17 @@ internal class DeviceHub(
   suspend fun watch() = coroutineScope {
     entries.forEach { e ->
       launch {
-        while (true) {
+        while (!e.gone) {
           check(e)
           delay(if (e.misses > 0) RECHECK_MS else CHECK_MS)
         }
+      }
+    }
+    if (refresh != null) launch {
+      delay(FIRST_SYNC_MS)
+      while (true) {
+        if (syncDue?.let { clock() >= it } != false) sync()
+        delay(CHECK_MS)
       }
     }
   }
@@ -294,24 +327,30 @@ internal class DeviceHub(
   /** For tests, which name a device rather than give its id. */
   internal suspend fun check(name: String) = check(entries.single { it.device.name == name })
 
-  private suspend fun check(e: Entry) =
-      e.lock.withLock {
-        if (e.pressed) return@withLock
-        try {
-          val reading = ask(e, null)
-          if (!e.pressed) show(e, reading)
-        } catch (failure: IOException) {
-          e.misses++
-          val unseen = now(e).state == DeviceState.UNKNOWN
-          if (!e.pressed && (unseen || e.misses >= MISSES_ALLOWED)) offline(e, failure)
-          if (e.misses == 1 || e.misses == MISSES_ALLOWED) search()
+  private suspend fun check(e: Entry) {
+    val failure =
+        e.lock.withLock {
+          if (e.pressed || e.gone) return
+          try {
+            val reading = ask(e, null)
+            if (!e.pressed) show(e, reading)
+            return
+          } catch (failure: IOException) {
+            e.misses++
+            val unseen = now(e)?.state == DeviceState.UNKNOWN
+            if (!e.pressed && (unseen || e.misses >= MISSES_ALLOWED)) offline(e, failure)
+            failure
+          }
         }
-      }
+    // Looking for a remedy is slow, so a tap meanwhile need not wait for it.
+    if (failure is NotUnderstood) sync(e)
+    else if (e.misses == 1 || e.misses == MISSES_ALLOWED) search()
+  }
 
   fun press(idOrName: String) {
     val e = byId[idOrName] ?: entries.single { it.device.name == idOrName }
     if (e.pressed) return
-    val before = now(e)
+    val before = now(e) ?: return
     // Something unseen is looked at, not switched: nobody can say which way it would go.
     val want =
         when (before.state) {
@@ -337,9 +376,9 @@ internal class DeviceHub(
               try {
                 ask(e, want)
               } catch (failure: IOException) {
-                val was = e.device.ip
-                search()
-                if (e.device.ip == was) throw failure
+                val was = e.device
+                if (failure is NotUnderstood) sync(minGap = PRESS_SYNC_GAP_MS) else search()
+                if (e.device.ip == was.ip && e.device.key == was.key) throw failure
                 ask(e, want)
               }
           show(e, reading)
@@ -358,6 +397,7 @@ internal class DeviceHub(
 
   private fun show(e: Entry, r: Reading) {
     e.misses = 0
+    e.asked = 0
     change(e) {
       it.copy(
           state = if (r.on) DeviceState.ON else DeviceState.OFF, level = r.level, changing = false)
@@ -369,7 +409,7 @@ internal class DeviceHub(
     change(e) { it.copy(state = DeviceState.OFFLINE, changing = false) }
   }
 
-  private fun now(e: Entry) = shown.value.single { it.id == e.device.id }
+  private fun now(e: Entry) = shown.value.firstOrNull { it.id == e.device.id }
 
   private fun change(e: Entry, how: (HubDevice) -> HubDevice) = shown.update { all ->
     all.map { if (it.id == e.device.id) how(it) else it }
@@ -378,10 +418,10 @@ internal class DeviceHub(
   /** Looks for devices whose address changed, after a router restart say. Rationed. */
   private suspend fun search() =
       searching.withLock {
-        val time = System.nanoTime() / 1_000_000
+        val time = clock()
         if (searchedAt?.let { time - it < SEARCH_EVERY_MS } == true) return@withLock
         val found = withContext(Dispatchers.IO) { link.find() }
-        searchedAt = System.nanoTime() / 1_000_000
+        searchedAt = clock()
         var moved = false
         for (a in found) {
           val e = byId[a.id] ?: continue
@@ -393,7 +433,59 @@ internal class DeviceHub(
         if (moved) onMoved(entries.map { it.device })
       }
 
+  /**
+   * For a device that has stopped making sense. Asks less and less often while that does not help,
+   * because the account allows only so many requests a month.
+   */
+  private suspend fun sync(e: Entry) {
+    val gap = (PRESS_SYNC_GAP_MS shl e.asked.coerceAtMost(9)).coerceAtMost(SYNC_EVERY_MS)
+    if (sync(minGap = gap)) e.asked++
+  }
+
+  /** Brings names, rooms and keys up to date. Returns false if it was too soon to ask again. */
+  private suspend fun sync(minGap: Long = 0): Boolean {
+    val refresh = refresh ?: return false
+    return syncing.withLock {
+      val time = clock()
+      if (syncedAt?.let { time - it < minGap } == true) return@withLock false
+      syncedAt = time
+      syncDue = time + SYNC_RETRY_MS
+      // Once saved it has to be used as well, even if Home is left halfway through.
+      withContext(NonCancellable + Dispatchers.IO) {
+        try {
+          adopt(refresh())
+          syncDue = time + SYNC_EVERY_MS
+        } catch (e: IOException) {
+          Log.w(TAG, "Tuya account not checked: ${e.message}")
+        }
+      }
+      true
+    }
+  }
+
+  private fun adopt(fresh: List<TuyaDevice>) {
+    val byId = fresh.associateBy { it.id }
+    for (e in entries) {
+      if (e.gone) continue
+      val new = byId[e.device.id]
+      if (new == null) {
+        e.gone = true
+        shown.update { all -> all.filter { it.id != e.device.id } }
+        continue
+      }
+      val rekeyed = new.key != e.device.key
+      // The address is found on the network, so what is known here is at least as good.
+      e.device = new.copy(ip = e.device.ip, version = e.device.version)
+      change(e) { it.copy(name = new.shortName, icon = new.icon) }
+      if (rekeyed) scope.launch { check(e) }
+    }
+  }
+
   private companion object {
+    const val FIRST_SYNC_MS = 20_000L
+    const val SYNC_EVERY_MS = 6 * 60 * 60_000L
+    const val SYNC_RETRY_MS = 15 * 60_000L
+    const val PRESS_SYNC_GAP_MS = 60_000L
     const val CHECK_MS = 30_000L
     const val RECHECK_MS = 10_000L
     const val MISSES_ALLOWED = 3
@@ -409,6 +501,8 @@ internal class DeviceHub(
  */
 internal object HubDevices {
   const val FILE = "hub-devices.json"
+  /** Sign-in for the Tuya account's developer project, in TinyTuya's tinytuya.json format. */
+  const val ACCOUNT_FILE = "hub-cloud.json"
   private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
   @Volatile private var hub: DeviceHub? = null
 
@@ -420,29 +514,48 @@ internal object HubDevices {
   fun open(context: Context): DeviceHub? {
     val private = File(context.noBackupFilesDir, FILE)
     val pushed = File(context.getExternalFilesDir(null), FILE)
-    if (take(pushed, private)) hub = null
+    val account = File(context.noBackupFilesDir, ACCOUNT_FILE)
+    val newAccount =
+        take(File(context.getExternalFilesDir(null), ACCOUNT_FILE), account) { parseAccount(it) }
+    if (take(pushed, private) { parseDevices(it) } || newAccount) hub = null
     hub?.let { return it }
     if (!private.exists()) return null
     val json = private.readText()
     val all = parseDevices(json)
     val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-    return DeviceHub(homeDevices(all), LanLink(wifi = wifi), scope) { moved ->
-          private.write(withAddresses(private.readText(), moved))
-        }
+    val refresh = { refresh(private, TuyaCloud(parseAccount(account.readText()))) }
+    return DeviceHub(
+            homeDevices(all), LanLink(wifi = wifi), scope, refresh.takeIf { account.exists() }) {
+                moved ->
+              synchronized(this) { private.write(withAddresses(private.readText(), moved)) }
+            }
         .also { hub = it }
   }
 
   /** Moves a newly pushed file in, if it is there and makes sense. */
-  internal fun take(pushed: File, private: File): Boolean {
+  internal fun take(pushed: File, private: File, check: (String) -> Unit): Boolean {
     if (!pushed.exists()) return false
     return runCatching {
           val json = pushed.readText()
-          parseDevices(json)
+          check(json)
           private.write(json)
           pushed.delete()
         }
-        .onFailure { Log.w(TAG, "the devices file could not be used: ${it.javaClass.simpleName}") }
+        .onFailure { Log.w(TAG, "${pushed.name} could not be used: ${it.javaClass.simpleName}") }
         .isSuccess
+  }
+
+  /** Asks the account, saves anything new and returns the list as it now stands. */
+  internal fun refresh(private: File, cloud: TuyaCloud): List<TuyaDevice> {
+    val news = cloud.fetch(parseDevices(private.readText()).map { it.id })
+    return synchronized(this) {
+      val merged = mergeNews(private.readText(), news)
+      if (merged.changes.isNotEmpty()) {
+        private.write(merged.json)
+        merged.changes.forEach { Log.i(TAG, "from Tuya: $it") }
+      }
+      parseDevices(merged.json)
+    }
   }
 
   private fun File.write(text: String) {

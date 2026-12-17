@@ -11,7 +11,10 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
 - **Lights and plugs** on Home are Tuya devices, controlled over Wi-Fi with no cloud and no other computer.
   `hub/TuyaProtocol.kt` is ported from TinyTuya; `tuya-vectors.json` holds messages recorded from it
   with a made-up key. Send the device list with `provisioning/push_devices.py`; it holds the local
-  keys, so the app moves it into private storage and it must never be committed.
+  keys, so the app moves it into private storage and it must never be committed. The same script sends the
+  Tuya sign-in if there is one, and the app then brings names, rooms and keys up to date every six
+  hours, and at once when a device stops accepting its key (`hub/TuyaCloud.kt`). Switching devices
+  never goes through the account.
 - **Floating Back and Home** is on by default here; on the `floating-nav-control` branch, meant for
   upstream, it is off.
 - **Signing**: every build uses the key in `~/.immortal-signing/`, which is not in this repo. Without

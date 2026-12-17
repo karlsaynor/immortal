@@ -18,6 +18,8 @@ Cargo.lock
 # Device backups from fleet-backup.sh (tokens + cleartext credentials — never commit)
 backups/
 
-# The real device list holds local keys. Only the example belongs here.
+# The real device list holds local keys, and the others a Tuya sign-in. Only the example belongs here.
+tinytuya.json
+hub-cloud.json
 devices.json
 hub-devices.json
