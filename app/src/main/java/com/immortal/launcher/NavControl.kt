@@ -122,7 +122,7 @@ object NavControl {
     }
   }
 
-  /** Told by [HomeActivity] when Immortal's home comes and goes. */
+  /** Told when one of Immortal's own full screens, home or the photo frame, comes and goes. */
   fun setOnHome(home: Boolean) {
     main.post {
       onHome = home

@@ -60,6 +60,17 @@ class PhotoFramePreviewActivity : ComponentActivity() {
         }
       }
 
+  // A picture frame should show nothing but the picture; a tap already leaves it.
+  override fun onResume() {
+    super.onResume()
+    NavControl.setOnHome(true)
+  }
+
+  override fun onPause() {
+    super.onPause()
+    NavControl.setOnHome(false)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // Immersive fullscreen.
