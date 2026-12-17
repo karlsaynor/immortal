@@ -8,6 +8,10 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   Do not use `scripts/cut-release.sh`: it edits the root `version.json`.
 - **Home** is `launcher/hub/`, shown by `HomeActivity` in front of upstream's grid, which is untouched
   and opens from "Apps". `HubScreenTest` draws each state to `app/build/hub-screens/`.
+- **Lights and plugs** on Home are Tuya devices, controlled over Wi-Fi with no cloud and no other computer.
+  `hub/TuyaProtocol.kt` is ported from TinyTuya; `tuya-vectors.json` holds messages recorded from it
+  with a made-up key. Send the device list with `provisioning/push_devices.py`; it holds the local
+  keys, so the app moves it into private storage and it must never be committed.
 - **Floating Back and Home** is on by default here; on the `floating-nav-control` branch, meant for
   upstream, it is off.
 - **Signing**: every build uses the key in `~/.immortal-signing/`, which is not in this repo. Without

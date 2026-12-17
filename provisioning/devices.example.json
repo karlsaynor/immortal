@@ -1,0 +1,17 @@
+[
+  {
+    "id": "your-device-id",
+    "name": "Table lamp",
+    "key": "16-character-key",
+    "ip": "192.168.1.50",
+    "version": "3.3",
+    "room": "Living room",
+    "category": "dj",
+    "mapping": {
+      "1": { "code": "switch_led" },
+      "2": { "code": "work_mode" },
+      "3": { "code": "bright_value", "values": { "min": 25, "max": 255 } },
+      "5": { "code": "colour_data" }
+    }
+  }
+]

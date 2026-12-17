@@ -84,7 +84,8 @@ data class HubState(
     val light: Boolean,
     val weather: HubWeather? = null,
     val player: PlayerView? = null,
-    val devices: List<HubDevice> = emptyList(),
+    /** Null until the devices file has been looked for. */
+    val devices: List<HubDevice>? = emptyList(),
 )
 
 data class HubActions(
@@ -380,12 +381,16 @@ private fun Skip(label: String, icon: HubIcon, onPress: () -> Unit) {
 
 @Composable
 private fun Devices(
-    devices: List<HubDevice>,
+    devices: List<HubDevice>?,
     actions: HubActions,
     columns: Int,
     face: Dp,
     glyph: Dp,
 ) {
+  if (devices == null) {
+    Spacer(Modifier.height(face))
+    return
+  }
   if (devices.isEmpty()) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
       Label("No devices yet", 26, 1.2f, FontWeight.Medium)

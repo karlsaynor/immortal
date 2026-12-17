@@ -28,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -37,7 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.immortal.launcher.MediaArt
 import com.immortal.launcher.NowPlayingHub
 import com.immortal.launcher.TimerStore
@@ -89,19 +93,45 @@ fun HubHome(showApps: MutableState<Boolean>, onCall: () -> Unit, apps: @Composab
 
   val now by rememberMinute(context)
   val weather by rememberWeather(context)
+  val hub = rememberDevices(context)
+  val devices = hub.value?.devices?.collectAsState()?.value
   val minute = minuteOfDay(now)
   HubScreen(
       HubState(
           clock = clockText(now),
           light = isLight(minute, weather?.sunrise ?: 7 * 60, weather?.sunset ?: 19 * 60),
           weather = weather?.takeIf { it.isFresh(now) },
-          player = rememberPlayer(context)),
+          player = rememberPlayer(context),
+          devices = if (hub.looked) devices.orEmpty() else devices),
       HubActions(
           onCall = onCall,
           onApps = { showApps.value = true },
+          onDevice = { hub.value?.press(it.id) },
           onPlayPause = NowPlayingHub::playPause,
           onPrevious = NowPlayingHub::previous,
           onNext = NowPlayingHub::next))
+}
+
+private class DevicesView(val value: DeviceHub?, val looked: Boolean)
+
+/** The lights and plugs, kept up to date only while Home is the screen in use. */
+@Composable
+private fun rememberDevices(context: Context): DevicesView {
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  var view by remember { mutableStateOf(DevicesView(HubDevices.current, false)) }
+  LaunchedEffect(lifecycle) {
+    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      val hub =
+          withContext(Dispatchers.IO) {
+            runCatching { HubDevices.open(context) }
+                .onFailure { Log.w("ImmortalHub", "no devices: ${it.javaClass.simpleName}") }
+                .getOrNull()
+          }
+      view = DevicesView(hub, true)
+      hub?.watch()
+    }
+  }
+  return view
 }
 
 /** The time, redrawn on the system's own minute tick and whenever the clock is changed. */

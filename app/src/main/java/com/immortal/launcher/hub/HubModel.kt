@@ -160,6 +160,8 @@ internal fun playerSource(playing: Boolean, app: String?): String =
 // --- devices -----------------------------------------------------------------
 
 enum class DeviceState {
+  /** Not heard from yet. */
+  UNKNOWN,
   ON,
   OFF,
   OFFLINE,
@@ -177,6 +179,7 @@ data class HubDevice(
   val label: String
     get() =
         when (state) {
+          DeviceState.UNKNOWN -> "Checking…"
           DeviceState.ON ->
               if (changing) "Turning on…" else if (level != null) "On, $level%" else "On"
           DeviceState.OFF -> if (changing) "Turning off…" else "Off"

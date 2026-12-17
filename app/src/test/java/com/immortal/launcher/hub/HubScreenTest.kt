@@ -102,6 +102,35 @@ class HubScreenTest {
   @Test fun landscape_dark() =
       check("landscape-dark", HubState(longClock, false, widest, longPlayer, devices))
 
+  /** Real names, which are longer than the design's, and every state a dial can be in. */
+  private val longNames =
+      listOf(
+          HubDevice("1", "Office lamps", HubIcon.Lamp, DeviceState.ON),
+          HubDevice("2", "A3 printer", HubIcon.Plug, DeviceState.UNKNOWN),
+          HubDevice("3", "Table lamp", HubIcon.Lamp, DeviceState.ON, 100),
+          HubDevice("4", "Christmas tree & Silver lamp", HubIcon.TreeLights, DeviceState.OFF, changing = true),
+          HubDevice("5", "Outside Christmas lights", HubIcon.TreeLights, DeviceState.OFFLINE, changing = true),
+          HubDevice("6", "Piano", HubIcon.Plug, DeviceState.OFFLINE))
+
+  @Test fun landscape_longNames() =
+      check("landscape-long-names", HubState(clock, true, rain, player, longNames))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_longNames() =
+      check("portrait-long-names", HubState(clock, false, rain, player, longNames))
+
+  @Test
+  fun pressingADial_saysWhichDevice() {
+    val pressed = mutableListOf<String>()
+    compose.setContent {
+      HubScreen(
+          HubState(clock, true, rain, null, longNames), HubActions(onDevice = { pressed += it.id }))
+    }
+    compose.onNodeWithText("Table lamp", substring = true).performClick()
+    assertEquals(listOf("3"), pressed)
+  }
+
   @Test fun landscape_noInternet() = check("landscape-no-internet", HubState(clock, true))
 
   @Test

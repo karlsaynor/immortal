@@ -100,6 +100,7 @@ enum class HubIcon(val path: String, val highlight: String = "") {
       "M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"),
   TreeLights("M12 3l5 6h-2.5l4 5H15l3 4H6l3-4H5.5l4-5H7zM12 18v3"),
   Coffee("M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 9.5h1.5a2.5 2.5 0 0 1 0 5H17M9 2.5v2.5M13 2.5v2.5"),
+  Plug("M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"),
   Offline(
       "M3 3l18 18M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 4-2.4M19 12.5a10 10 0 0 0-5.5-2.8M12 19.5h.01"),
   Home("M4 11l8-7 8 7v9H4zM10 20v-6h4v6"),
