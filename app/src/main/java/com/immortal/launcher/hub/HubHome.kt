@@ -76,9 +76,9 @@ internal object HubCache {
 interface Caller {
   fun open()
 
-  fun ring(person: HubPerson)
+  fun ring(person: HubPerson, way: CallWay, light: Boolean)
 
-  fun findPeople()
+  fun findPeople(light: Boolean)
 }
 
 private sealed interface Showing {
@@ -94,13 +94,14 @@ private sealed interface Showing {
 /**
  * The hub in front of Immortal's own launcher. Home is [HubScreen]; "Apps" opens [apps], which is
  * upstream's grid unchanged, [house] holds the open [HouseScreen] and [forecast] is whether the
- * [WeatherScreen] is. The Home button clears them all.
+ * [WeatherScreen] is. [calling] is who to ask about calling. The Home button clears them all.
  */
 @Composable
 fun HubHome(
     showApps: MutableState<Boolean>,
     house: MutableState<HouseView?> = remember { mutableStateOf(null) },
     forecast: MutableState<Boolean> = remember { mutableStateOf(false) },
+    calling: MutableState<HubPerson?> = remember { mutableStateOf(null) },
     onCall: () -> Unit = {},
     caller: Caller? = null,
     apps: @Composable () -> Unit,
@@ -148,6 +149,7 @@ fun HubHome(
           }
           Showing.Home -> {
             val people = caller?.let { Calls.favourites(context).collectAsState().value }
+            BackHandler(calling.value != null) { calling.value = null }
             HubScreen(
                 HubState(
                     clock = clockText(now),
@@ -156,11 +158,17 @@ fun HubHome(
                     player = rememberPlayer(context),
                     devices = (if (hub.looked) devices.orEmpty() else devices)?.let(::onHome),
                     house = devices?.ifEmpty { null }?.let(::devicesSummary),
-                    people = people?.let(::people)),
+                    people = people?.let(::people),
+                    calling = calling.value),
                 HubActions(
                     onCall = { caller?.open() ?: onCall() },
-                    onPerson = { caller?.ring(it) },
-                    onFindPeople = { caller?.findPeople() },
+                    onPerson = { calling.value = it },
+                    onRing = { person, way ->
+                      calling.value = null
+                      caller?.ring(person, way, light)
+                    },
+                    onNotRinging = { calling.value = null },
+                    onFindPeople = { caller?.findPeople(light) },
                     onWeather = { forecast.value = true },
                     onApps = { showApps.value = true },
                     onDevice = { hub.value?.press(it.id) },

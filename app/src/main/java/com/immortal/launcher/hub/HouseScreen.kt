@@ -463,7 +463,7 @@ private sealed interface Open {
 
 /** A panel over the screen, from the right when [side] and otherwise from the bottom. */
 @Composable
-private fun AnimatedVisibilityScope.Sheet(
+internal fun AnimatedVisibilityScope.Sheet(
     side: Boolean = false,
     onClose: () -> Unit,
     content: @Composable () -> Unit,

@@ -10,9 +10,11 @@ package com.immortal.launcher.hub
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import com.immortal.launcher.RemoteInput
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,8 @@ import org.json.JSONArray
 // One-tap calls. Meta's calling apps turn away every caller but Meta's own launcher, so the only way
 // in is the way a person goes: open Meta's Home and press the favourite there. That screen is read
 // only while doing so, after someone has tapped a call button, and nothing but the names of the
-// favourites is kept.
+// favourites is kept. [CallCover] hides it meanwhile. The call itself is never read: [AfterCall] goes
+// by the sound alone to tell when it is over.
 
 /** A favourite on Home. [name] is as Meta's Home has it. */
 data class HubPerson(val name: String, val short: String) {
@@ -62,9 +65,33 @@ internal enum class CallStep {
   NotFound,
   /** Meta's Home was left before it was finished. */
   Left,
+  /** Got as far as the person's card, or the call itself, and the rest is for whoever is calling. */
+  Choose,
+}
+
+/** The two ways to call, by what Meta's buttons for them say. */
+enum class CallWay(internal vararg val says: String) {
+  Video("video", "video call", "start video call"),
+  Audio("audio", "audio call", "start audio call", "voice", "voice call", "start voice call"),
+}
+
+/** What is in front once someone has been pressed on Meta's Home: their card, then the call. */
+internal interface CardScreen {
+  /** The app in front. */
+  val front: String?
+  /** Whether a call has the microphone and speaker, which it does from when it starts connecting. */
+  val inCall: Boolean
+
+  /** What is written on each button of the card, or null when the card is not in front. */
+  fun buttons(): List<List<String>>?
+
+  fun press(button: Int): Boolean
 }
 
 private const val META_HOME = "com.facebook.alohaapps.launcher"
+private const val META_CARD = "com.facebook.alohaapps.contacts"
+private val CALLING_APPS =
+    setOf("com.facebook.aloha.app.whatsapp", "com.facebook.aloha.app.messenger")
 private val FAVOURITE = listOf(", Favourite", ", Favorite")
 private val ENDS = listOf("Add favourites", "Add favorites")
 
@@ -105,13 +132,98 @@ internal class CallTask(private val person: String?) {
   }
 }
 
+/** Calls [person] by video or not: their button on Meta's Home, the one on their card, then the call. */
+internal class RingTask(
+    person: String,
+    private val way: CallWay,
+    /** Told once the call is placed, when stopping here would no longer hang it up. */
+    private val onPlaced: () -> Unit = {},
+) {
+  private val find = CallTask(person)
+  private var found = false
+  private var pressed = false
+  private var looks = 0
+  private var ready = 0
+  private var unclear = 0
+
+  fun step(home: CallScreen, card: CardScreen): CallStep {
+    if (!found) {
+      val step = find.step(home)
+      if (step != CallStep.Done) return step
+      found = true
+      return CallStep.Wait
+    }
+    if (card.inCall) return CallStep.Done
+    // The call screen can stop to ask for something first, such as the camera.
+    if (card.front in CALLING_APPS) return if (++ready >= READY) CallStep.Done else CallStep.Wait
+    if (++looks > MAX_LOOKS) return CallStep.Choose
+    if (pressed) return CallStep.Wait
+    val buttons = card.buttons() ?: return CallStep.Wait
+    val ours = buttons.indices.filter { i -> buttons[i].any { it.trim().lowercase() in way.says } }
+    if (ours.size > 1) return if (++unclear >= UNCLEAR) CallStep.Choose else CallStep.Wait
+    val button = ours.singleOrNull() ?: return CallStep.Wait
+    if (!card.press(button)) return CallStep.Choose
+    pressed = true
+    looks = 0
+    onPlaced()
+    return CallStep.Wait
+  }
+
+  private companion object {
+    const val MAX_LOOKS = 24
+    const val READY = 6
+    const val UNCLEAR = 4
+  }
+}
+
+internal enum class AfterStep {
+  Watch,
+  GoHome,
+  Stop,
+}
+
+/**
+ * Brings Home back when a call is over. Goes by which app is in front and whether a call has the
+ * sound, so it never needs to look at the call itself. Stepped twice a second, only from when a
+ * calling app comes to the front.
+ */
+internal class AfterCall {
+  private var begun = false
+  private var ended = 0
+  private var home = false
+
+  fun step(front: String?, inCall: Boolean): AfterStep {
+    if (inCall) {
+      begun = true
+      ended = 0
+      home = false
+      return AfterStep.Watch
+    }
+    if (!begun) return if (front == null || front in CALLING_APPS) AfterStep.Watch else AfterStep.Stop
+    if (++ended > MAX_LOOKS) return AfterStep.Stop
+    if (ended < READ_WHY) return AfterStep.Watch
+    // Meta can put its own Home up a little later, over ours.
+    val meta = front == META_HOME || !home && (front == META_CARD || front in CALLING_APPS)
+    if (front != null && !meta) home = true
+    return if (meta && (ended - READ_WHY) % AGAIN == 0) AfterStep.GoHome else AfterStep.Watch
+  }
+
+  private companion object {
+    const val READ_WHY = 5
+    const val AGAIN = 3
+    const val MAX_LOOKS = 30
+  }
+}
+
 internal object Calls {
   private const val EVERY_MS = 250L
+  private const val AFTER_EVERY_MS = 500L
   private const val PREFS = "hub_people"
   private const val NAMES = "favourites"
   private val main = Handler(Looper.getMainLooper())
   private val names = MutableStateFlow<List<String>?>(null)
   private var running: Runnable? = null
+  private var after: Runnable? = null
 
   fun favourites(context: Context): StateFlow<List<String>?> {
     if (names.value == null) {
@@ -122,32 +234,69 @@ internal object Calls {
   }
 
   /** Follows on from opening Meta's Home. [done] is told on the main thread how it went. */
-  fun start(context: Context, person: String?, done: (CallStep) -> Unit) {
-    stop()
+  fun find(context: Context, done: (CallStep) -> Unit) {
     val app = context.applicationContext
-    val task = CallTask(person)
+    val task = CallTask(null)
+    start({ task.step(MetaHome(it)) }) {
+      if (it == CallStep.Done) save(app, task.favourites)
+      done(it)
+    }
+  }
+
+  fun ring(task: RingTask, done: (CallStep) -> Unit) =
+      start({ task.step(MetaHome(it), MetaCard(it)) }, done)
+
+  private fun start(step: (AccessibilityService) -> CallStep, done: (CallStep) -> Unit) {
+    stop()
+    stopAfter()
     val next =
         object : Runnable {
           override fun run() {
-            val step =
-                RemoteInput.host()?.let { runCatching { task.step(MetaHome(it)) }.getOrNull() }
-                    ?: CallStep.NotFound
-            if (step == CallStep.Wait) {
+            val now =
+                RemoteInput.host()?.let { runCatching { step(it) }.getOrNull() } ?: CallStep.NotFound
+            if (now == CallStep.Wait) {
               main.postDelayed(this, EVERY_MS)
               return
             }
             running = null
-            if (person == null && step == CallStep.Done) save(app, task.favourites)
-            done(step)
+            done(now)
           }
         }
     running = next
     main.postDelayed(next, EVERY_MS)
   }
 
+  /** Told which app has come to the front, so as to come back from a call however it was begun. */
+  fun inFront(app: String) {
+    if (app !in CALLING_APPS) return
+    main.post {
+      if (after != null) return@post
+      val task = AfterCall()
+      val next =
+          object : Runnable {
+            override fun run() {
+              val host = RemoteInput.host()
+              val step = host?.let { task.step(frontApp(it), inCall(it)) } ?: AfterStep.Stop
+              if (step == AfterStep.GoHome) {
+                host?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+              }
+              if (step == AfterStep.Stop) after = null else main.postDelayed(this, AFTER_EVERY_MS)
+            }
+          }
+      after = next
+      main.post(next)
+    }
+  }
+
   fun stop() {
     running?.let(main::removeCallbacks)
     running = null
+  }
+
+  /** Someone has asked for Meta's Home again, so it is not to be taken away from them. */
+  fun stopAfter() {
+    after?.let(main::removeCallbacks)
+    after = null
   }
 
   private fun save(context: Context, found: List<String>) {
@@ -160,18 +309,54 @@ internal object Calls {
   }
 }
 
-/** Meta's Home as our accessibility service sees it. */
-private class MetaHome(private val service: AccessibilityService) : CallScreen {
-  private val root =
-      service.windows.firstNotNullOfOrNull { w ->
-        w.root?.takeIf { w.isActive && it.packageName == META_HOME }
-      }
+internal fun frontApp(service: AccessibilityService): String? =
+    service.windows
+        .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+        ?.let { runCatching { it.root?.packageName?.toString() }.getOrNull() }
 
-  private fun all(of: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = sequence {
-    if (of == null) return@sequence
-    yield(of)
-    for (i in 0 until of.childCount) yieldAll(all(of.getChild(i)))
-  }
+private fun inCall(context: Context): Boolean =
+    (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode.let {
+      it == AudioManager.MODE_IN_COMMUNICATION || it == AudioManager.MODE_IN_CALL
+    }
+
+private fun AccessibilityService.active(app: String): AccessibilityNodeInfo? =
+    windows.firstNotNullOfOrNull { w -> w.root?.takeIf { w.isActive && it.packageName == app } }
+
+private fun all(
+    of: AccessibilityNodeInfo?,
+    into: (AccessibilityNodeInfo) -> Boolean = { true },
+): Sequence<AccessibilityNodeInfo> = sequence {
+  if (of == null) return@sequence
+  yield(of)
+  for (i in 0 until of.childCount) of.getChild(i)?.takeIf(into)?.let { yieldAll(all(it, into)) }
+}
+
+/** The person's card, as our accessibility service sees it. */
+private class MetaCard(private val service: AccessibilityService) : CardScreen {
+  override val front = frontApp(service)
+  override val inCall = inCall(service)
+
+  private fun shown() =
+      all(service.active(META_CARD)).filter { it.isClickable && it.isVisibleToUser }.toList()
+
+  // A button's words can be on the things inside it, but not on another button inside it.
+  override fun buttons() =
+      if (front != META_CARD) null
+      else
+          shown().map { button ->
+            all(button) { !it.isClickable }
+                .flatMap { sequenceOf(it.contentDescription, it.text) }
+                .mapNotNull { it?.toString() }
+                .toList()
+          }
+
+  override fun press(button: Int) =
+      shown().getOrNull(button)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+}
+
+/** Meta's Home as our accessibility service sees it. */
+private class MetaHome(service: AccessibilityService) : CallScreen {
+  private val root = service.active(META_HOME)
 
   private fun shown() =
       all(root).filter { it.isClickable && it.isVisibleToUser && it.contentDescription != null }
@@ -198,24 +383,38 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
 
   override fun open() {
     Calls.stop()
+    Calls.stopAfter()
     openHome()
   }
 
-  override fun ring(person: HubPerson) {
+  override fun ring(person: HubPerson, way: CallWay, light: Boolean) {
+    val task = RingTask(person.name, way, CallCover::noCancel)
+    val line = if (way == CallWay.Video) "Starting a video call" else "Starting an audio call"
+    CallCover.show("Calling ${person.short}", line, person.initial, light, ::goHome)
     openHome()
-    Calls.start(context, person.name) {
+    Calls.ring(task) {
+      CallCover.hide()
       if (it == CallStep.NotFound) say("${person.short} isn’t in your favourites here any more")
+      if (it == CallStep.Choose) say("Please choose how to call ${person.short}")
     }
   }
 
-  override fun findPeople() {
+  override fun findPeople(light: Boolean) {
+    CallCover.show("Finding your favourites", "This takes a few seconds", null, light, ::goHome)
     openHome()
-    Calls.start(context, null) {
+    Calls.find(context) {
       if (it == CallStep.NotFound) say("Couldn’t read your favourites. Please try again.")
-      if (it != CallStep.Done) return@start
-      if (Calls.favourites(context).value.isNullOrEmpty()) say("Add some favourites here first")
-      else RemoteInput.host()?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+      val nobody = Calls.favourites(context).value.isNullOrEmpty()
+      if (it == CallStep.Done && nobody) say("Add some favourites here first")
+      if (it == CallStep.Done && !nobody) goHome() else CallCover.hide()
     }
+  }
+
+  /** The cover goes when Home is back, so that nothing of Meta's shows on the way. */
+  private fun goHome() {
+    Calls.stop()
+    CallCover.hide(after = 700)
+    RemoteInput.host()?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
   }
 
   private fun say(words: String) =
@@ -223,6 +422,9 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
 
   companion object {
     /** Whoever was being looked for, nobody is waiting for them now. */
-    fun stop() = Calls.stop()
+    fun stop() {
+      Calls.stop()
+      CallCover.hide()
+    }
   }
 }

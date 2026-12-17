@@ -102,6 +102,150 @@ class CallsTest {
     assertTrue(home.pressed.isEmpty())
   }
 
+  // --- video or audio ---------------------------------------------------------------
+
+  /** Stands in for the person's card, which opens after their button on Meta's Home is pressed. */
+  private class FakeCard(vararg buttons: List<String>) : CardScreen {
+    var buttons: List<List<String>>? = buttons.toList()
+    var opensAfter = 0
+    override var front: String? = "com.facebook.alohaapps.contacts"
+    override var inCall = false
+    val pressed = mutableListOf<Int>()
+
+    override fun buttons() = if (opensAfter-- > 0) null else buttons
+
+    override fun press(button: Int) = true.also { pressed += button }
+  }
+
+  private val card = arrayOf(listOf("Close"), listOf("Start voice call", "Audio"), listOf("Video"))
+
+  private fun RingTask.run(home: FakeHome, card: FakeCard, looks: Int = 100): CallStep {
+    repeat(looks) { step(home, card).let { if (it != CallStep.Wait) return it } }
+    return CallStep.Wait
+  }
+
+  @Test
+  fun videoAndAudio_eachPressTheirOwnButton_once() {
+    for ((way, button) in listOf(CallWay.Audio to 1, CallWay.Video to 2)) {
+      val screen = FakeCard(*card).apply { opensAfter = 3 }
+      val home = FakeHome(first)
+      RingTask("Ana Smith", way).run(home, screen)
+      assertEquals(listOf("Ana Smith, Favourite"), home.pressed)
+      assertEquals(listOf(button), screen.pressed)
+    }
+  }
+
+  @Test
+  fun theCoverStays_untilTheCallIsConnecting() {
+    val screen = FakeCard(*card)
+    val task = RingTask("Ana Smith", CallWay.Video)
+    assertEquals(CallStep.Wait, task.run(FakeHome(first), screen, 4))
+    assertEquals(1, screen.pressed.size)
+    screen.inCall = true
+    assertEquals(CallStep.Done, task.step(FakeHome(first), screen))
+  }
+
+  @Test
+  fun aCallScreenAskingForSomething_isShownAfterAMoment() {
+    // Such as to turn the camera back on, when no call has begun.
+    val screen = FakeCard(*card)
+    val task = RingTask("Ana Smith", CallWay.Video)
+    task.run(FakeHome(first), screen, 4)
+    screen.front = "com.facebook.aloha.app.whatsapp"
+    assertEquals(CallStep.Wait, task.step(FakeHome(first), screen))
+    assertEquals(CallStep.Done, task.run(FakeHome(first), screen, 12))
+  }
+
+  @Test
+  fun aCardItCannotRead_isHandedOver_withNothingPressed() {
+    for (buttons in
+        listOf(
+            arrayOf(listOf("Close"), listOf("Video message")),
+            arrayOf(listOf("Video"), listOf("Start video call")))) {
+      val screen = FakeCard(*buttons)
+      assertEquals(CallStep.Choose, RingTask("Ana Smith", CallWay.Video).run(FakeHome(first), screen))
+      assertTrue(screen.pressed.isEmpty())
+    }
+  }
+
+  @Test
+  fun aCallThatNeverStarts_isHandedOver_andNotPressedAgain() {
+    val screen = FakeCard(*card)
+    assertEquals(CallStep.Choose, RingTask("Ana Smith", CallWay.Audio).run(FakeHome(first), screen))
+    assertEquals(1, screen.pressed.size)
+  }
+
+  @Test
+  fun cancel_isTakenAway_onceTheCallIsPlaced() {
+    var placed = 0
+    val task = RingTask("Ana Smith", CallWay.Video) { placed++ }
+    val screen = FakeCard(*card).apply { opensAfter = 2 }
+    task.step(FakeHome(first), screen)
+    assertEquals(0, placed)
+    task.run(FakeHome(first), screen, 5)
+    assertEquals(1, placed)
+  }
+
+  @Test
+  fun someoneNotFound_neverGetsAsFarAsACard() {
+    val screen = FakeCard(*card)
+    assertEquals(CallStep.NotFound, RingTask("Zed", CallWay.Video).run(FakeHome(first, second), screen))
+    assertTrue(screen.pressed.isEmpty())
+  }
+
+  // --- after a call -----------------------------------------------------------------
+
+  private val whatsapp = "com.facebook.aloha.app.whatsapp"
+  private val metaHome = "com.facebook.alohaapps.launcher"
+  private val ours = "com.immortal.launcher"
+
+  private fun AfterCall.looks(n: Int, front: String?, inCall: Boolean) = List(n) { step(front, inCall) }
+
+  @Test
+  fun whenACallEnds_itGoesHome_afterAMomentToReadWhy() {
+    val after = AfterCall()
+    assertTrue((after.looks(60, whatsapp, true)).all { it == AfterStep.Watch })
+    val steps = after.looks(8, whatsapp, false)
+    assertEquals(AfterStep.Watch, steps[1])
+    assertTrue(AfterStep.GoHome in steps)
+  }
+
+  @Test
+  fun metaPuttingItsOwnHomeUpAfterwards_isSentHomeToo() {
+    val after = AfterCall()
+    after.looks(3, whatsapp, true)
+    after.looks(6, whatsapp, false)
+    assertFalse(AfterStep.GoHome in after.looks(3, ours, false))
+    assertTrue(AfterStep.GoHome in after.looks(5, metaHome, false))
+    assertEquals(AfterStep.Stop, after.looks(40, ours, false).last())
+  }
+
+  @Test
+  fun lookingAtAnotherAppWhenItEnds_isLeftAlone() {
+    val after = AfterCall()
+    after.looks(3, whatsapp, true)
+    after.looks(3, "com.spotify.music", true)
+    val steps = after.looks(60, "com.spotify.music", false)
+    assertFalse(AfterStep.GoHome in steps)
+    assertEquals(AfterStep.Stop, steps.last())
+  }
+
+  @Test
+  fun aBriefDropInTheSound_isNotTheEnd() {
+    val after = AfterCall()
+    after.looks(3, whatsapp, true)
+    after.looks(2, whatsapp, false)
+    after.looks(3, whatsapp, true)
+    assertEquals(AfterStep.Watch, after.step(whatsapp, false))
+  }
+
+  @Test
+  fun aCallingAppOpenedWithoutACall_isNotWatchedOnceLeft() {
+    val after = AfterCall()
+    assertTrue(after.looks(20, whatsapp, false).all { it == AfterStep.Watch })
+    assertEquals(AfterStep.Stop, after.step(metaHome, false))
+  }
+
   @Test
   fun buttonsUseFirstNames_unlessTwoPeopleShareOne() {
     assertEquals(listOf("Ana", "Ben"), people(listOf("Ana Smith", "Ben Smith")).map { it.short })

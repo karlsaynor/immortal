@@ -250,6 +250,69 @@ class HubScreenTest {
     assertEquals(listOf("Ana Smith", "Dan", "find", "weather"), done)
   }
 
+  @Test
+  fun callingSomeone_asksVideoOrAudio() {
+    val done = mutableListOf<String>()
+    compose.setContent {
+      HubScreen(
+          HubState(clock, true, rain, null, house, "5 on", people, calling = people[0]),
+          HubActions(
+              onRing = { p, way -> done += "${p.name} $way" },
+              onNotRinging = { done += "closed" }))
+    }
+    compose.onNodeWithText("Video").performClick()
+    compose.onNodeWithText("Audio").performClick()
+    compose.onNodeWithContentDescription("Close").performClick()
+    compose.onRoot().performTouchInput { click(Offset(100f, 100f)) }
+    assertEquals(listOf("Ana Smith Video", "Ana Smith Audio", "closed", "closed"), done)
+  }
+
+  @Test
+  fun landscape_calling() =
+      check("landscape-calling", HubState(clock, true, rain, player, house, "5 on", people, people[0]))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_calling() =
+      check("portrait-calling", HubState(clock, false, rain, player, house, "5 on", people, people[4]))
+
+  /** Drawn without a window, where it would swell for ever. */
+  private fun cover(name: String, light: Boolean, initial: String?) {
+    val colours = if (light) HubLight else HubDark
+    val line = "Starting a video call"
+    val view = CallCover.build(compose.activity, "Calling Maximilian", line, initial, colours) {}
+    val screen = compose.activity.resources.displayMetrics
+    fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+    view.measure(exactly(screen.widthPixels), exactly(screen.heightPixels))
+    view.layout(0, 0, screen.widthPixels, screen.heightPixels)
+    val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+    view.draw(Canvas(picture))
+    File("build/hub-screens").apply { mkdirs() }.resolve("$name.png").outputStream().use {
+      picture.compress(Bitmap.CompressFormat.PNG, 100, it)
+    }
+    val parts = (view as android.view.ViewGroup).let { v -> List(v.childCount) { v.getChildAt(it) } }
+    assertTrue(parts.all { it.left >= 0 && it.right <= view.width && it.bottom <= view.height })
+    assertTrue(parts.last().height >= 72)
+  }
+
+  @Test fun landscape_callCover() = cover("landscape-call-cover", true, "M")
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_callCover() = cover("portrait-call-cover", false, "M")
+
+  /** Green is for what is on or playing, so people must not be drawn with it. */
+  @Test
+  fun people_areNotGreen() {
+    compose.setContent { HubScreen(HubState(clock, false, rain, null, emptyList(), null, people), HubActions()) }
+    compose.waitForIdle()
+    val view = compose.activity.window.decorView.findViewById<View>(android.R.id.content)
+    val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+    view.draw(Canvas(picture))
+    val box = compose.onNodeWithContentDescription("Call Ana Smith").fetchSemanticsNode().boundsInRoot
+    assertEquals(0xFF272B2E.toInt(), picture.getPixel(box.left.toInt() + 12, box.center.y.toInt()))
+  }
+
   // --- weather ---------------------------------------------------------------------
 
   private fun forecast(code: Int, day: Boolean, temp: Int = 9) =

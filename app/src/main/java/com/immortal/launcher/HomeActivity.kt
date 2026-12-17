@@ -193,6 +193,7 @@ class HomeActivity : ComponentActivity() {
   private val showApps = mutableStateOf(false)
   private val house = mutableStateOf<com.immortal.launcher.hub.HouseView?>(null)
   private val forecast = mutableStateOf(false)
+  private val calling = mutableStateOf<com.immortal.launcher.hub.HubPerson?>(null)
 
   // Pressing Home always lands on the hub, never on a grid left open.
   override fun onNewIntent(intent: Intent) {
@@ -200,6 +201,7 @@ class HomeActivity : ComponentActivity() {
     showApps.value = false
     house.value = null
     forecast.value = false
+    calling.value = null
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -217,6 +219,7 @@ class HomeActivity : ComponentActivity() {
             showApps,
             house,
             forecast,
+            calling,
             onCall = { launchStockHome() },
             caller = com.immortal.launcher.hub.MetaCalls(this) { launchStockHome() }.takeIf { it.possible }) {
         LauncherScreen(

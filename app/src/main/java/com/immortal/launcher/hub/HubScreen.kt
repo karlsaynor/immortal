@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,11 +106,15 @@ data class HubState(
     val house: String? = null,
     /** Favourites to call in one tap. Null where calls cannot be made this way. */
     val people: List<HubPerson>? = null,
+    /** Who is about to be called, while asking whether by video. */
+    val calling: HubPerson? = null,
 )
 
 data class HubActions(
     val onCall: () -> Unit = {},
     val onPerson: (HubPerson) -> Unit = {},
+    val onRing: (HubPerson, CallWay) -> Unit = { _, _ -> },
+    val onNotRinging: () -> Unit = {},
     /** Asks Meta's Home who the favourites are. */
     val onFindPeople: () -> Unit = {},
     val onWeather: () -> Unit = {},
@@ -136,6 +141,7 @@ fun HubScreen(state: HubState, actions: HubActions) {
     CompositionLocalProvider(
         LocalDensity provides Density(scale, fontScale = 1f), LocalHubColours provides colours) {
           if (wide) Landscape(state, actions) else Portrait(state, actions)
+          Calling(state.calling, actions)
         }
   }
 }
@@ -169,9 +175,10 @@ private fun Landscape(state: HubState, actions: HubActions) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Pill("Call", HubIcon.Phone, onPress = actions.onCall)
-            People(state.people, actions, 12.dp, Modifier.weight(1f)) { p, onPress ->
-              if (p != null) PersonPill(p, onPress) else MorePeople(state.people.isNullOrEmpty(), onPress)
+            if (state.people.isNullOrEmpty()) Pill("Call", HubIcon.Phone, onPress = actions.onCall)
+            else CallAnyone(actions.onCall)
+            People(state.people, actions, 26.dp, Modifier.weight(1f)) { p, onPress ->
+              if (p != null) PersonName(p, onPress) else MorePeople(state.people.isNullOrEmpty(), onPress)
             }
             state.house?.let { Pill(it, HubIcon.Home, "All devices, $it", onPress = actions.onHouse) }
             Pill("Apps", HubIcon.Apps, onPress = actions.onApps)
@@ -212,10 +219,12 @@ private fun Portrait(state: HubState, actions: HubActions) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Shortcut("Call", HubIcon.Phone, actions.onCall)
-            People(state.people, actions, 8.dp, Modifier.weight(1f)) { p, onPress ->
+            if (state.people.isNullOrEmpty()) Shortcut("Call", HubIcon.Phone, actions.onCall)
+            People(state.people, actions, 12.dp, Modifier.weight(1f)) { p, onPress ->
               if (p != null) PersonShortcut(p, onPress)
-              else
+              else if (!state.people.isNullOrEmpty())
+                  Shortcut("Others", HubIcon.Phone, actions.onCall, "Call someone else")
+              if (p == null)
                   Shortcut(
                       if (state.people.isNullOrEmpty()) "Add favourites" else "Update",
                       HubIcon.AddPerson,
@@ -405,28 +414,87 @@ private fun People(
 @Composable
 private fun Initial(p: HubPerson, size: Dp, text: Int) {
   val c = LocalHubColours.current
-  Box(Modifier.size(size).background(c.accent, CircleShape), contentAlignment = Alignment.Center) {
-    Label(p.initial, text, 1.2f, FontWeight.SemiBold, c.onAccent)
+  Box(Modifier.size(size).background(c.face, CircleShape), contentAlignment = Alignment.Center) {
+    Label(p.initial, text, 1.2f, FontWeight.Medium)
   }
 }
 
+/** The word at the head of the row, which also leads to everyone who is not a favourite. */
 @Composable
-private fun PersonPill(p: HubPerson, onPress: () -> Unit) {
-  val c = LocalHubColours.current
-  Row(
+private fun CallAnyone(onPress: () -> Unit) {
+  Box(
       Modifier.height(84.dp)
-          .press(CircleShape, onPress = onPress)
+          .widthIn(min = 72.dp)
+          .press(onPress = onPress)
           .clearAndSetSemantics {
-            contentDescription = "Call ${p.name}"
+            contentDescription = "Call someone else"
             role = Role.Button
             onClick { onPress(); true }
-          }
-          .border(2.dp, c.outline, CircleShape)
-          .padding(start = 11.dp, end = 26.dp),
+          },
+      contentAlignment = Alignment.CenterStart) {
+        Label("Call", 26, 1.2f, colour = LocalHubColours.current.inkMuted)
+      }
+}
+
+@Composable
+private fun PersonName(p: HubPerson, onPress: () -> Unit) {
+  Row(
+      Modifier.height(84.dp).press(CircleShape, onPress = onPress).clearAndSetSemantics {
+        contentDescription = "Call ${p.name}"
+        role = Role.Button
+        onClick { onPress(); true }
+      },
       horizontalArrangement = Arrangement.spacedBy(14.dp),
       verticalAlignment = Alignment.CenterVertically) {
-        Initial(p, 62.dp, 28)
+        Initial(p, 84.dp, 32)
         Label(p.short, 26, 1.2f, FontWeight.Medium)
+      }
+}
+
+/** Asks how to call [person]. Both answers look alike: neither is on, and neither is the usual one. */
+@Composable
+private fun Calling(person: HubPerson?, actions: HubActions) {
+  AnimatedContent(
+      person,
+      Modifier.fillMaxSize(),
+      transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) using null },
+      label = "calling") { p ->
+        if (p == null) return@AnimatedContent
+        Sheet(onClose = actions.onNotRinging) {
+          Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                  Initial(p, 84.dp, 32)
+                  Box(Modifier.weight(1f)) { Label("Call ${p.name}", 30, 1.2f, FontWeight.SemiBold, clip = true) }
+                  Box(
+                      Modifier.size(72.dp).press(CircleShape, onPress = actions.onNotRinging).semantics {
+                        contentDescription = "Close"
+                      },
+                      contentAlignment = Alignment.Center) {
+                        HubGlyph(HubIcon.Close, 34.dp, 1.6f, LocalHubColours.current.ink)
+                      }
+                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+              Way("Video", HubIcon.Video, Modifier.weight(1f)) { actions.onRing(p, CallWay.Video) }
+              Way("Audio", HubIcon.Phone, Modifier.weight(1f)) { actions.onRing(p, CallWay.Audio) }
+            }
+          }
+        }
+      }
+}
+
+@Composable
+private fun Way(text: String, icon: HubIcon, modifier: Modifier, onPress: () -> Unit) {
+  val c = LocalHubColours.current
+  val shape = RoundedCornerShape(28.dp)
+  Column(
+      modifier.height(168.dp).press(shape, onPress = onPress).background(c.control, shape),
+      verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+      horizontalAlignment = Alignment.CenterHorizontally) {
+        HubGlyph(icon, 54.dp, 1.4f, c.ink)
+        Label(text, 26, 1.2f, FontWeight.Medium)
       }
 }
 
@@ -448,15 +516,15 @@ private fun MorePeople(first: Boolean, onPress: () -> Unit) {
 @Composable
 private fun PersonShortcut(p: HubPerson, onPress: () -> Unit) {
   Column(
-      Modifier.width(104.dp).press(onPress = onPress).clearAndSetSemantics {
+      Modifier.widthIn(min = 88.dp, max = 160.dp).press(onPress = onPress).clearAndSetSemantics {
         contentDescription = "Call ${p.name}"
         role = Role.Button
         onClick { onPress(); true }
       },
       verticalArrangement = Arrangement.spacedBy(8.dp),
       horizontalAlignment = Alignment.CenterHorizontally) {
-        Initial(p, 88.dp, 38)
-        Label(p.short, 22, 1.2f, FontWeight.Medium, clip = true)
+        Initial(p, 88.dp, 34)
+        Label("Call ${p.short}", 22, 1.2f, FontWeight.Medium, clip = true)
       }
 }
 

@@ -16,10 +16,14 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   hours, and at once when a device stops accepting its key (`hub/TuyaCloud.kt`). A device the Portal
   cannot reach over Wi-Fi is controlled through the account instead (`BackupLink`) until it is back in
   reach. Tuya limits requests, so such a device is read every ten minutes, and after each tap.
-- **Calls**: Meta's apps refuse to be started by anyone else, so a favourite on Home opens Meta's Home and
-  presses the same person there, through the accessibility service (`hub/Calls.kt`). That screen is read
-  only for the few seconds after a call button is tapped. "Add favourites" reads who they are; the names
-  stay in the app's private storage.
+- **Calls**: Meta's apps refuse to be started by anyone else, so a favourite on Home asks "Video or Audio",
+  then opens Meta's Home and presses the same person and the same choice there, through the accessibility
+  service (`hub/Calls.kt`). A cover (`hub/CallCover.kt`) hides this until the call starts connecting. If
+  Meta's card is not as expected, nothing is pressed and the cover lifts. Those screens are read only for
+  the few seconds after a call button is tapped. "Add favourites" reads who they are; the names stay in
+  the app's private storage.
+- **After a call**, however it began, Home comes back about two seconds later. `AfterCall` goes by which app is
+  in front and whether a call has the sound, and never reads the call screen.
 - **Weather** (`hub/WeatherScreen.kt`) opens by tapping the weather on Home. Open-Meteo, Celsius, mph.
 - **Photo frame**: Meta's Home makes itself the screensaver when it opens; `SettingsGuard.watchScreensaver`
   takes it back at once.

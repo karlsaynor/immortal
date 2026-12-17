@@ -35,6 +35,8 @@ data class HubColours(
     val inkMuted: Color,
     val line: Color,
     val control: Color,
+    /** Behind a person's initial. */
+    val face: Color,
     val outline: Color,
     val accent: Color,
     val onAccent: Color,
@@ -53,6 +55,7 @@ val HubLight =
         inkMuted = Color(0xFF5D574C),
         line = Color(0xFFDDD5C5),
         control = Color(0xFFE8E0D0),
+        face = Color(0xFFE3DAC8),
         outline = Color(0xFF857D6D),
         accent = Color(0xFF1C655B),
         onAccent = Color.White,
@@ -70,6 +73,7 @@ val HubDark =
         inkMuted = Color(0xFFA7ADAF),
         line = Color(0xFF2A2F31),
         control = Color(0xFF212527),
+        face = Color(0xFF272B2E),
         outline = Color(0xFF7C8486),
         accent = Color(0xFF1B7A67),
         onAccent = Color.White,
@@ -117,6 +121,7 @@ enum class HubIcon(val path: String, val highlight: String = "") {
   Apps("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"),
   Phone(
       "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"),
+  Video("M4 6.5h9.500a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500H4A1.500 1.500 0 0 1 2.500 16V8A1.500 1.500 0 0 1 4 6.500zM15 10.500l6.500-3.500v10L15 13.500"),
   AddPerson("M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 20a7 7 0 0 1 14 0M19 8v6M16 11h6"),
   Drop("M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"),
   Wind("M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h6"),

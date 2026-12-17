@@ -11,6 +11,8 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import com.immortal.launcher.hub.CallCover
+import com.immortal.launcher.hub.Calls
 
 /**
  * Watches for the system top bar being revealed (immortal hides it by default; the OS shows it
@@ -45,6 +47,7 @@ class BarWatchService : AccessibilityService() {
     RemoteCursor.detach()
     NavControl.detach()
     NotificationOverlay.detach()
+    CallCover.remove()
     return super.onUnbind(intent)
   }
 
@@ -63,10 +66,11 @@ class BarWatchService : AccessibilityService() {
           r.top <= 0 && r.width() >= dm.widthPixels / 2 && r.height() in 1..(dm.heightPixels / 4)
         }
     QuickBar.setBarVisible(barShown)
-    if (QuickBarConfig.floatingNav(this)) {
-      ws.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
-          ?.let { w -> runCatching { w.root?.packageName }.getOrNull() }
-          ?.let { NavControl.setForegroundApp(it.toString()) }
-    }
+    ws.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+        ?.let { w -> runCatching { w.root?.packageName?.toString() }.getOrNull() }
+        ?.let { app ->
+          if (QuickBarConfig.floatingNav(this)) NavControl.setForegroundApp(app)
+          Calls.inFront(app) // to come back Home when a call ends
+        }
   }
 }
