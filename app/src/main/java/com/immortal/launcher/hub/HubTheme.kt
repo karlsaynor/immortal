@@ -83,24 +83,26 @@ val HubDark =
         offlineLine = Color(0xFFC97F68),
         warning = Color(0xFFE3B65C))
 
-/** For a dark bedroom: only the time, and no brighter than it has to be. */
+private val NightRed = Color(0xFFC8300F)
+
+/** For a dark bedroom: only the time, and in red, which disturbs sleep and eyes used to the dark least. */
 val HubNight =
     HubColours(
         surface = Color.Black,
-        surfaceRaised = Color(0xFF0B0C0C),
-        ink = Color(0xFF7C8284),
-        inkMuted = Color(0xFF767B7D),
-        line = Color(0xFF1A1D1E),
-        control = Color(0xFF111313),
-        face = Color(0xFF111313),
-        outline = Color(0xFF656B6D),
-        accent = Color(0xFF0F473C),
-        onAccent = Color(0xFFA9BAB5),
-        accentText = Color(0xFF5FA090),
-        track = Color(0xFF1C2021),
-        offline = Color(0xFF7C8284),
-        offlineLine = Color(0xFF656B6D),
-        warning = Color(0xFF7C8284))
+        surfaceRaised = Color(0xFF0E0503),
+        ink = NightRed,
+        inkMuted = NightRed,
+        line = Color(0xFF2A0C05),
+        control = Color(0xFF1A0804),
+        face = Color(0xFF1A0804),
+        outline = Color(0xFF8A220B),
+        accent = Color(0xFF5A1608),
+        onAccent = Color(0xFFF0603C),
+        accentText = NightRed,
+        track = Color(0xFF2A0C05),
+        offline = NightRed,
+        offlineLine = Color(0xFF8A220B),
+        warning = NightRed)
 
 internal val LocalHubColours = compositionLocalOf { HubLight }
 

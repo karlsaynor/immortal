@@ -111,6 +111,22 @@ class SaverTest : HubPictures() {
               player = player.copy(title = "Symphony No. 5 in C-sharp minor: IV. Adagietto"),
               face = SaverFace.Large))
 
+  /** Red is the light that least disturbs eyes used to the dark, or sleep. */
+  @Test
+  fun atNight_everythingIsRed() {
+    saver("night-red", look.copy(night = true, timer = "4:32"))
+    val shot = android.graphics.BitmapFactory.decodeFile("build/hub-screens/saver-night-red.png")
+    var lit = 0
+    for (x in 0 until shot.width) for (y in 0 until shot.height) {
+      val p = shot.getPixel(x, y)
+      val r = p shr 16 and 255
+      if (maxOf(r, p shr 8 and 255, p and 255) < 40) continue
+      lit++
+      assertTrue("at $x, $y", (p shr 8 and 255) * 3 < r && (p and 255) * 6 < r)
+    }
+    assertTrue(lit > 1000)
+  }
+
   @Test
   fun atNight_thereIsOnlyTheTime() {
     compose.setContent { SaverScreen(look.copy(night = true)) }

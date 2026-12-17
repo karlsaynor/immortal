@@ -267,7 +267,7 @@ private fun Night(s: SaverSettingsState, a: SaverSettingsActions, view: SaverSet
         wide,
         listOf(
             {
-              Choice("Night clock", HubIcon.Moon, on, "A dim clock on black, nothing else") {
+              Choice("Night clock", HubIcon.Moon, on, "A dim red clock on black, nothing else") {
                 a.onSet(mapOf("overnightNightClock" to !on, "overnightEnabled" to !on))
               }
             },
