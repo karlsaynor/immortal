@@ -33,6 +33,15 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.exifinterface.media.ExifInterface
+import com.immortal.launcher.hub.HiddenPhotos
+import com.immortal.launcher.hub.HubCache
+import com.immortal.launcher.hub.HubDark
+import com.immortal.launcher.hub.HubLight
+import com.immortal.launcher.hub.PhotoActions
+import com.immortal.launcher.hub.PhotoControls
+import com.immortal.launcher.hub.Scenery
+import com.immortal.launcher.hub.mounted
+import com.immortal.launcher.hub.wantsCompany
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -245,6 +254,19 @@ class PhotoFrameController(
   // every tick; the entry expires after [SOURCE_COOLDOWN_MS] so recovery self-heals.
   private val sourceCooldownUntil = HashMap<String, Long>()
 
+  // The hub's layer over the photos (hub/PhotoControls.kt): a tap brings its controls instead of
+  // leaving. Absent for the night clock, a web page and a face preview, where a tap still leaves.
+  internal var controls: PhotoControls? = null
+    private set
+  private val hiddenPhotos by lazy { HiddenPhotos(context) }
+  /** The photo on screen, or the two of them. */
+  internal var onShow: List<Bitmap> = emptyList()
+    private set
+  private var justHidden: List<Bitmap> = emptyList()
+  // Photos passed over in a row as hidden or unreadable, so that a folder of nothing else ends.
+  private var localSkips = 0
+  private var source: PhotoFrameSource = PhotoFrameSource.DefaultFeed
+
   /** Host (dream / preview activity) sets this to dismiss the frame on tap. */
   var onExit: (() -> Unit)? = null
 
@@ -260,6 +282,7 @@ class PhotoFrameController(
   fun onTouch(ev: MotionEvent) {
     // While the timer alarm is showing, the slide-to-stop owns the touch stream.
     if (faceRenderer.handleAlarmTouch(ev)) return
+    if (!welcomeVisible && controls?.touch(ev) == true) return
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         downX = ev.x
@@ -275,9 +298,10 @@ class PhotoFrameController(
           return
         }
         if (abs(dx) > 120 && abs(dx) > abs(dy) * 1.5f) {
+          controls?.moved()
           if (dx < 0) next() else prev()
         } else if (abs(dx) < 48 && abs(dy) < 48) {
-          onExit?.invoke()
+          controls?.toggle() ?: onExit?.invoke()
         }
       }
     }
@@ -290,6 +314,7 @@ class PhotoFrameController(
     // Caching off? Reclaim any space a previous "on" session left behind (best-effort, off-thread).
     if (!settings.cacheEnabled) Thread { MediaCache.purge(context) }.start()
     val source = PhotoFrameSource.from(settings, allowWebPage = faceOverride == null)
+    if (faceOverride == null && source !is PhotoFrameSource.WebPage) addControls()
     applyFit()
     refreshCalendar.run()
     calendarTick.run()
@@ -347,6 +372,12 @@ class PhotoFrameController(
     if (settings.ambientDashboard) ui.postDelayed(dashboardCycle, 45_000L)
 
     if (showWelcome && settings.welcomeEnabled) showWelcomeOverlay()
+    play(source)
+  }
+
+  private fun play(source: PhotoFrameSource) {
+    this.source = source
+    controls?.state?.title = albumName(source)
     when (source) {
       is PhotoFrameSource.WebPage -> {
         // Web-page source takes over the whole frame — no photo feed, no Immortal overlay.
@@ -379,6 +410,7 @@ class PhotoFrameController(
             if (urls.isNotEmpty()) {
               remoteUrls = if (source.shuffle) urls.shuffled() else urls
               remoteHeaders = album?.headers.orEmpty()
+              controls?.state?.title = album?.title.orEmpty()
               remoteMode = true
               remoteIndex = -1
               remoteFailStreak = 0
@@ -511,7 +543,106 @@ class PhotoFrameController(
     webView = wv
   }
 
+  // --- the hub's controls -------------------------------------------------------
+  private fun addControls() {
+    val root = view as FrameLayout
+    val actions =
+        PhotoActions(
+            onBack = { onExit?.invoke() },
+            onHome = { leaveFor(HomeActivity::class.java) },
+            onPrevious = ::prev,
+            onNext = ::next,
+            onHide = {
+              justHidden = onShow
+              hiddenPhotos.add(justHidden)
+              next()
+            },
+            onUndo = {
+              hiddenPhotos.remove(justHidden)
+              step(-justHidden.size.coerceAtLeast(1))
+            },
+            onAddPhotos = { leaveFor(ScreensaverSettingsActivity::class.java) },
+            onTryAgain = {
+              stopTicks()
+              remoteReresolveStreak = 0
+              controls?.state?.scenery = null
+              play(source)
+            })
+    controls =
+        PhotoControls(context, actions, ::hold) { open ->
+              faceRenderer.view.animate().alpha(if (open) 0f else 1f).setDuration(220).start()
+            }
+            .also {
+              it.start(root)
+              root.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH))
+            }
+  }
+
+  private fun leaveFor(screen: Class<*>) {
+    onExit?.invoke()
+    context.startActivity(
+        android.content.Intent(context, screen).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
+  private fun albumName(source: PhotoFrameSource): String =
+      when (source) {
+        is PhotoFrameSource.Folder -> source.path.trimEnd('/').substringAfterLast('/')
+        is PhotoFrameSource.Immich -> settings.immichAlbumName.orEmpty()
+        is PhotoFrameSource.WebDav -> android.net.Uri.decode(source.url.trimEnd('/').substringAfterLast('/'))
+        is PhotoFrameSource.Smb -> source.path.trim('/').substringAfterLast('/').ifEmpty { source.share }
+        else -> ""
+      }
+
+  /** Stops the photo where it is while the controls are up or it is paused, then carries on. */
+  private fun hold(now: Boolean) {
+    val film = videoView.visibility == View.VISIBLE
+    if (now) {
+      kenBurns?.pause()
+      if (film) runCatching { videoView.pause() }
+      return
+    }
+    kenBurns?.resume()
+    if (film) runCatching { videoView.start() }
+    stopTicks()
+    val tick = if (localMode) localTick else if (remoteMode) remoteTick else rotate
+    ui.postDelayed(tick, if (film) maxOf(intervalMs(), 5 * 60_000L) else intervalMs())
+  }
+
+  private val held
+    get() = controls?.holding == true
+
+  private fun stopTicks() = listOf(localTick, remoteTick, rotate).forEach(ui::removeCallbacks)
+
+  /** The photo to show, with the one after it when both would fit. None when it is hidden or unreadable. */
+  private fun pick(first: Bitmap?, second: () -> Bitmap?): List<Bitmap> {
+    if (first == null || hiddenPhotos.has(first)) return emptyList()
+    val screen = context.resources.displayMetrics
+    fun fits(b: Bitmap) = wantsCompany(b, screen.widthPixels, screen.heightPixels)
+    if (!mounts || !fits(first)) return listOf(first)
+    val other = runCatching(second).getOrNull()?.takeIf { fits(it) && !hiddenPhotos.has(it) }
+    return listOfNotNull(first, other)
+  }
+
+  /** "Whole photo" without the blurred surround puts photos on a mount, two together where there is room. */
+  private val mounts
+    get() = settings.fit == ScreensaverConfig.FIT_FIT && !settings.blurBackground
+
+  private fun present(photos: List<Bitmap>) {
+    onShow = photos
+    controls?.state?.let {
+      it.pair = photos.size > 1
+      it.mount = mounts
+      it.film = false
+      it.date = ""
+    }
+    val screen = context.resources.displayMetrics
+    show(
+        if (!mounts) photos[0]
+        else mounted(photos, screen.widthPixels, screen.heightPixels, if (HubCache.light()) HubLight else HubDark))
+  }
+
   fun stop() {
+    controls?.stop()
     ui.removeCallbacks(dashboardCycle)
     ui.removeCallbacksAndMessages(null)
     runCatching { gestureCamera?.stop() }
@@ -628,6 +759,7 @@ class PhotoFrameController(
       ui.post { if (g == gen) faceRenderer.setCaption(null, null) }
       return
     }
+    ui.post { if (g == gen) controls?.taken(meta.dateMillis) }
     // Resolve the place name on this background thread (network) before touching the UI.
     val place = if (meta.hasLocation) PhotoCaption.placeName(meta.lat!!, meta.lng!!) else null
     val date = PhotoCaption.formatDate(meta.dateMillis)
@@ -1094,6 +1226,7 @@ class PhotoFrameController(
   private val rotate =
       object : Runnable {
         override fun run() {
+          if (held) return
           webNext()
           ui.postDelayed(this, intervalMs())
         }
@@ -1128,26 +1261,27 @@ class PhotoFrameController(
         }
       }
   // --- navigation (branches on the active source) -----------------------------
-  fun next() {
-    when {
-      localMode -> advanceLocal(+1)
-      remoteMode -> advanceRemote(+1)
-      else -> webNext()
-    }
-  }
+  fun next() = step(+1)
 
-  fun prev() {
+  fun prev() = step(-1)
+
+  private fun step(by: Int) {
     when {
-      localMode -> advanceLocal(-1)
-      remoteMode -> advanceRemote(-1)
+      localMode -> advanceLocal(by)
+      remoteMode -> advanceRemote(by)
+      by > 0 -> webNext()
       else -> webPrev()
     }
   }
+
+  /** On past every photo showing; back by as many as asked. */
+  private fun stride(dir: Int) = (if (dir > 0) onShow.size.coerceAtLeast(1) else dir).also { onShow = emptyList() }
 
   // --- local folder playback --------------------------------------------------
   private val localTick =
       object : Runnable {
         override fun run() {
+          if (held) return
           advanceLocal(+1)
         }
       }
@@ -1159,23 +1293,26 @@ class PhotoFrameController(
       return
     }
     gen++
-    localIndex = ((localIndex + dir) % playlist.size + playlist.size) % playlist.size
+    localIndex = (localIndex + stride(dir)).mod(playlist.size)
     val item = playlist[localIndex]
-    if (item.isVideo) showVideo(item.path, gen) else showLocalImage(item.path, gen)
+    if (item.isVideo) showVideo(item.path, gen) else showLocalImage(item.path, gen, dir)
   }
 
-  private fun showLocalImage(path: String, g: Int) {
+  private fun showLocalImage(path: String, g: Int, dir: Int) {
     stopVideo()
+    val after = playlist[(localIndex + 1).mod(playlist.size)].takeIf { !it.isVideo && it.path != path }
     io.execute {
-      val bmp = runCatching { decodeCorrected(path) }.getOrNull()
+      val photos = pick(runCatching { decodeCorrected(path) }.getOrNull()) { after?.let { decodeCorrected(it.path) } }
       ui.post {
         if (g != gen) return@post // superseded by a newer advance
-        if (bmp == null) {
-          advanceLocal(+1) // skip an unreadable file
+        if (photos.isEmpty()) {
+          // Skip an unreadable or hidden file, unless there is nothing else.
+          if (++localSkips >= playlist.size) startWeb() else advanceLocal(if (dir > 0) 1 else -1)
           return@post
         }
+        localSkips = 0
         photo.visibility = View.VISIBLE
-        show(bmp)
+        present(photos)
         loadCaptionForLocal(path, g)
         ui.postDelayed(localTick, intervalMs())
       }
@@ -1266,6 +1403,8 @@ class PhotoFrameController(
   }
 
   private fun showVideo(path: String, g: Int) {
+    localSkips = 0
+    controls?.state?.film = true
     cancelKenBurns()
     faceRenderer.setCaption(null, null)
     photo.setImageDrawable(null)
@@ -1309,6 +1448,7 @@ class PhotoFrameController(
   private val remoteTick =
       object : Runnable {
         override fun run() {
+          if (held) return
           advanceRemote(+1)
         }
       }
@@ -1357,7 +1497,7 @@ class PhotoFrameController(
       return
     }
     gen++
-    remoteIndex = ((remoteIndex + dir) % remoteUrls.size + remoteUrls.size) % remoteUrls.size
+    remoteIndex = (remoteIndex + stride(dir)).mod(remoteUrls.size)
     val url = remoteUrls[remoteIndex]
     val g = gen
     if (url in remoteVideos) {
@@ -1373,20 +1513,21 @@ class PhotoFrameController(
       return
     }
     stopVideo()
+    val after = remoteUrls[(remoteIndex + 1).mod(remoteUrls.size)].takeIf { it != url && it !in remoteVideos }
     io.execute {
-      val bmp = runCatching { fetchRemoteImage(url) }.getOrNull()
+      val photos = pick(runCatching { fetchRemoteImage(url) }.getOrNull()) { after?.let(::fetchRemoteImage) }
       ui.post {
         if (g != gen) return@post // superseded by a newer advance
         if (!remoteMode) return@post // raced with startWeb() flipping us off
-        if (bmp == null) {
+        if (photos.isEmpty()) {
           remoteFailStreak++
-          advanceRemote(+1)
+          advanceRemote(if (dir > 0) 1 else -1)
           return@post
         }
         remoteFailStreak = 0
         remoteReresolveStreak = 0
         photo.visibility = View.VISIBLE
-        show(bmp)
+        present(photos)
         // EXIF caption only for SMB here — it reads the user's own files. The HTTP remote sources
         // (iCloud/Google/Immich/DAV) serve EXIF-stripped images, so they carry no caption.
         if (smbSource != null) loadCaptionForSmb(url, g) else faceRenderer.setCaption(null, null)
@@ -1423,6 +1564,7 @@ class PhotoFrameController(
         }
       }
     }
+    controls?.state?.film = true
     cancelKenBurns()
     faceRenderer.setCaption(null, null)
     photo.setImageDrawable(null)
@@ -1522,14 +1664,29 @@ class PhotoFrameController(
     ui.removeCallbacks(remoteRefresh)
     ui.removeCallbacks(poolSyncTick)
     stopVideo()
-    rotate.run()
+    controls?.state?.let {
+      it.title = if (settings.feed == ScreensaverConfig.FEED_PICSUM) "" else ScreensaverConfig.feedLabel(settings.feed)
+      it.date = ""
+      it.scenery =
+          when {
+            localSkips > 0 && localSkips >= playlist.size -> Scenery.AllHidden
+            source != PhotoFrameSource.DefaultFeed -> Scenery.Lost
+            it.title.isEmpty() -> Scenery.NotChosen
+            else -> null
+          }
+    }
+    localSkips = 0
+    stopTicks()
+    webNext() // even while the controls are up
+    ui.postDelayed(rotate, intervalMs())
   }
 
   /** Forward through history, loading a fresh photo when at the end. */
   private fun webNext() {
-    if (index in 0 until history.size - 1) {
-      index++
-      show(history[index])
+    val on = (index + 1 until history.size).firstOrNull { !hiddenPhotos.has(history[it]) }
+    if (on != null) {
+      index = on
+      present(listOf(history[on]))
     } else {
       loadFresh()
     }
@@ -1537,21 +1694,20 @@ class PhotoFrameController(
 
   /** Back through history (no-op at the start). */
   private fun webPrev() {
-    if (index > 0) {
-      index--
-      show(history[index])
-    }
+    val back = (index - 1 downTo 0).firstOrNull { !hiddenPhotos.has(history[it]) } ?: return
+    index = back
+    present(listOf(history[back]))
   }
 
   private fun loadFresh() {
     io.execute {
-      val bmp = fetchWebPhoto() ?: return@execute
+      val bmp = (1..5).firstNotNullOfOrNull { fetchWebPhoto()?.takeUnless(hiddenPhotos::has) } ?: return@execute
       ui.post {
         photo.visibility = View.VISIBLE
         if (history.size >= 6) history.removeAt(0) // cap memory; GC reclaims
         history.add(bmp)
         index = history.size - 1
-        show(bmp)
+        present(listOf(bmp))
       }
     }
   }
@@ -1623,7 +1779,7 @@ class PhotoFrameController(
     val isRawPortrait = bmp.height > bmp.width
 
     // Optionally crop vertical (portrait) photos by ~20% (10% top, 10% bottom) if setting is enabled
-    val displayBmp = if (isRawPortrait && settings.cropVertical) {
+    val displayBmp = if (isRawPortrait && settings.cropVertical && !mounts) {
       runCatching {
         val cropPct = 0.20f
         val cropPixels = (bmp.height * cropPct / 2f).toInt()
@@ -1701,10 +1857,12 @@ class PhotoFrameController(
     // slide — visible only while the new photo is still fading in.
     if (this::calendarPanel.isInitialized) calendarPanel.bringToFront()
     dashboardPanel?.bringToFront()
+    controls?.view?.bringToFront()
     welcomeOverlay?.bringToFront()
 
     // Start Ken Burns motion on incoming photo
     startKenBurns(targetLayer.photo, isPortrait)
+    if (held) kenBurns?.pause()
 
     val fadeDuration = 900L
 

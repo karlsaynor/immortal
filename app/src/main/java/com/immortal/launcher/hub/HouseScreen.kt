@@ -191,9 +191,9 @@ private fun House(state: HouseState, actions: HouseActions, view: HouseView, wid
   }
 }
 
-/** Back and Home, here at the top in place of the floating control. Both lead to the hub's home. */
+/** Back and Home, here at the top in place of the floating control. From most screens both lead Home. */
 @Composable
-internal fun Navigation(onBack: () -> Unit) {
+internal fun Navigation(onBack: () -> Unit, onHome: () -> Unit = onBack) {
   val c = LocalHubColours.current
   Row(
       Modifier.clip(CircleShape)
@@ -201,12 +201,12 @@ internal fun Navigation(onBack: () -> Unit) {
           .border(2.dp, c.outline, CircleShape)
           .padding(4.dp)) {
         IconButton("Back", HubIcon.Back, 76.dp, onBack)
-        IconButton("Home", HubIcon.Home, 76.dp, onBack)
+        IconButton("Home", HubIcon.Home, 76.dp, onHome)
       }
 }
 
 @Composable
-private fun IconButton(label: String, icon: HubIcon, size: Dp, onPress: () -> Unit) {
+internal fun IconButton(label: String, icon: HubIcon, size: Dp, onPress: () -> Unit) {
   Box(
       Modifier.size(size).press(CircleShape, onPress = onPress).semantics {
         contentDescription = label

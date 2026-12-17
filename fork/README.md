@@ -29,6 +29,10 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   link, or a whole invitation, from a computer over Wi-Fi to `/remote/meeting`; run it once with `--pair` and the Portal
   plugged in. Its key opens meetings and nothing else, and only Teams and Meet links are taken. The last
   meeting stays on Home for 12 hours. Leaving the window ends the meeting, so the camera is never on unseen.
+- **Photo frame controls** (`hub/PhotoControls.kt`): a tap shows the album and date, previous, pause, next, hide
+  with undo, Back and Home, instead of leaving. The photo waits while they are up. Photos are hidden by their looks
+  (`hub/Photos.kt`), as shared albums change their addresses. "Fit" without the blurred background puts whole photos on
+  a mount, two together where there is room. `PhotoFrameController` is upstream's and still finds the photos.
 - **Weather** (`hub/WeatherScreen.kt`) opens by tapping the weather on Home. Open-Meteo, Celsius, mph.
 - **Photo frame**: Meta's Home makes itself the screensaver when it opens; `SettingsGuard.watchScreensaver`
   takes it back at once.

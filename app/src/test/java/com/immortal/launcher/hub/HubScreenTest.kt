@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -258,6 +259,58 @@ class HubScreenTest {
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
   fun portrait_meeting() =
       check("portrait-meeting", HubState(clock, false, rain, player, house, "5 on", people.take(3), "Meet"))
+
+  // --- the photo frame ---------------------------------------------------------
+
+  private fun photos(name: String, pair: Boolean = false, state: PhotoState.() -> Unit) {
+    val m = compose.activity.resources.displayMetrics
+    fun hills(w: Int, h: Int) =
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+          Canvas(it).apply {
+            drawColor(0xFFF2EFE6.toInt())
+            val p = android.graphics.Paint().apply { color = 0xFF7FA58C.toInt() }
+            drawCircle(w * 0.3f, h * 1.1f, h * 0.6f, p)
+            drawCircle(w * 0.8f, h * 1.2f, h * 0.7f, p.apply { color = 0xFF56806A.toInt() })
+          }
+        }
+    val wide = m.widthPixels > m.heightPixels
+    val photo =
+        when {
+          pair && wide -> mounted(listOf(hills(600, 900), hills(600, 800)), m.widthPixels, m.heightPixels, HubLight)
+          pair -> mounted(listOf(hills(900, 600), hills(900, 600)), m.widthPixels, m.heightPixels, HubDark)
+          else -> hills(m.widthPixels, m.heightPixels)
+        }
+    val s = PhotoState().apply { title = "Summer 2026"; date = "14 August 2026"; this.pair = pair; mount = pair }.apply(state)
+    check(name) {
+      androidx.compose.foundation.Image(
+          androidx.compose.ui.graphics.painter.BitmapPainter(photo.asImageBitmap()), null, androidx.compose.ui.Modifier)
+      PhotoOverlay(s)
+    }
+  }
+
+  @Test fun landscape_photo() = photos("landscape-photo") { open = true }
+
+  @Test fun landscape_photoHidden() = photos("landscape-photo-hidden") { open = true; hidden = 1; paused = true }
+
+  @Test fun landscape_photoPair() = photos("landscape-photo-pair", pair = true) { open = true }
+
+  @Test fun landscape_photoNone() = photos("landscape-photo-none") { open = true; scenery = Scenery.NotChosen }
+
+  @Test fun landscape_photoLost() = photos("landscape-photo-lost") { open = true; scenery = Scenery.Lost }
+
+  @Test fun landscape_photoFirst() = photos("landscape-photo-first") { intro = true; light = true }
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_photo() = photos("portrait-photo", pair = true) { open = true }
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_photoLost() = photos("portrait-photo-lost") { open = true; scenery = Scenery.Lost }
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_photoFirst() = photos("portrait-photo-first") { intro = true }
 
   @Test
   fun callingSomeone_asksVideoOrAudio() {
