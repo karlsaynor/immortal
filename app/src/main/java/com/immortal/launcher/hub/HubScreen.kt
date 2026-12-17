@@ -240,7 +240,7 @@ private fun Portrait(state: HubState, actions: HubActions) {
                       onPress,
                       "Update favourites".takeUnless { state.people.isNullOrEmpty() })
             }
-            state.house?.let { Shortcut("Devices", HubIcon.Home, actions.onHouse) }
+            state.house?.let { Shortcut(it, HubIcon.Home, actions.onHouse, "All devices, $it") }
             Shortcut("Apps", HubIcon.Apps, actions.onApps)
           }
         }
@@ -287,7 +287,7 @@ private fun Modifier.lineBox(height: Float): Modifier = layout { measurable, con
 }
 
 /** Shrinks content that would be wider than its space, so "-10°, Heavy showers" still fits. */
-private fun Modifier.fitWidth(): Modifier = layout { measurable, constraints ->
+internal fun Modifier.fitWidth(): Modifier = layout { measurable, constraints ->
   val content = measurable.measure(Constraints())
   val fit = (constraints.maxWidth / content.width.toFloat()).coerceAtMost(1f)
   layout((content.width * fit).toInt(), (content.height * fit).toInt()) {
@@ -768,7 +768,7 @@ internal fun Dial(
                   ink)
             }
         Spacer(Modifier.height(gap))
-        Label(d.name, 26, 1.2f, FontWeight.Medium, clip = true)
+        Label(d.name, 26, 1.2f, FontWeight.Medium, clip = true, modifier = Modifier.padding(horizontal = 6.dp))
         Label(
             d.label,
             22,

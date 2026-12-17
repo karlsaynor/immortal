@@ -101,10 +101,16 @@ class PhotoState(val actions: PhotoActions = PhotoActions()) {
   var film by mutableStateOf(false)
   /** How many have just been hidden, while that can still be undone. */
   var hidden by mutableStateOf(0)
+  /** Whether a photo is up, and whether it is too light for the usual shade under the words. */
+  var photo by mutableStateOf(false)
+  var bright by mutableStateOf(false)
+  /** Nothing but the dim clock: always, when [nightOnly], or while the room is dark. */
+  var nightOnly by mutableStateOf(false)
+  var night by mutableStateOf(false)
 }
 
 /**
- * What the hub lays over [com.immortal.launcher.PhotoFrameController]'s photos: the controls after a
+ * What the hub lays over [com.immortal.launcher.PhotoFrameController]'s photos: the clock, the controls after a
  * tap, and a word about them the first time. The photo stays put while they show, so that "Hide
  * photo" is always about the one being looked at.
  */
@@ -113,8 +119,8 @@ class PhotoControls(
     actions: PhotoActions,
     /** Told when the photos should wait, and when to go on. */
     private val onHold: (Boolean) -> Unit,
-    /** Told when the controls come and go, as the clock makes way for them. */
-    private val onOpen: (Boolean) -> Unit,
+    /** Told when there is only the dim clock, and when the photos are back. */
+    private val onNight: (Boolean) -> Unit,
 ) {
   val state: PhotoState =
       PhotoState(
@@ -131,7 +137,7 @@ class PhotoControls(
               onGotIt = ::gotIt))
 
   val holding: Boolean
-    get() = state.open || state.paused
+    get() = state.open || state.paused || state.night
 
   private val owner = Owner()
   private val main = Handler(Looper.getMainLooper())
@@ -139,7 +145,15 @@ class PhotoControls(
   private val saved = context.getSharedPreferences("hub_photos", Context.MODE_PRIVATE)
 
   val view: View =
-      ComposeView(context).apply { setContent { PhotoOverlay(state) } }
+      ComposeView(context).apply {
+        setContent {
+          Saver(state) { night ->
+            hold { state.night = night }
+            onNight(night)
+          }
+          PhotoOverlay(state)
+        }
+      }
 
   /** A screensaver is not an activity, so what Compose asks of one has to be stood in for. */
   fun start(root: View) {
@@ -184,7 +198,6 @@ class PhotoControls(
     }
     main.removeCallbacks(close)
     if (now) stayOpen()
-    onOpen(now)
   }
 
   /** A screensaver hands the buttons their touches without [touch], so each press keeps the controls up too. */
@@ -223,11 +236,15 @@ class PhotoControls(
 
 // --- the look ------------------------------------------------------------------
 
-private val OnPhoto = HubDark.copy(ink = Color.White, outline = Color.White)
+internal val OnPhoto = HubDark.copy(ink = Color.White, outline = Color.White)
 /** Dark enough behind the words on the brightest photo. */
 private val SHADE =
     Brush.verticalGradient(
         0f to Color.Transparent, 0.28f to Color(0x5C000000), 0.55f to Color(0x80000000), 1f to Color(0x8A000000))
+
+/** For a pale mount, as dark as a band but without its edge. */
+private val BAND =
+    Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color(0xA0000000), 1f to Color(0xB0000000))
 
 /** Stateless apart from [s]. Sizes are the design's own, scaled to the panel as on Home. */
 @Composable
@@ -244,7 +261,7 @@ fun PhotoOverlay(s: PhotoState) {
     CompositionLocalProvider(
         LocalDensity provides Density(scale, fontScale = 1f),
         LocalHubColours provides if (s.light) HubLight else HubDark) {
-          AnimatedVisibility(s.intro, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
+          AnimatedVisibility(s.intro && !s.night && !s.nightOnly, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
             Sheet(onClose = s.actions.onGotIt) { Intro(s.actions.onGotIt) }
           }
         }
@@ -259,7 +276,7 @@ private fun BoxScope.Controls(s: PhotoState, wide: Boolean) {
       Modifier.align(Alignment.BottomCenter)
           .fillMaxWidth()
           .then(
-              if (s.mount) Modifier.height(if (wide) 190.dp else 290.dp).background(Color(0xA8000000))
+              if (s.mount) Modifier.height(if (wide) 250.dp else 350.dp).background(BAND)
               else Modifier.fillMaxHeight(0.56f).background(SHADE)))
   Box(Modifier.padding(start = margin, top = 32.dp)) { Navigation(a.onBack, a.onHome) }
   if (wide) {

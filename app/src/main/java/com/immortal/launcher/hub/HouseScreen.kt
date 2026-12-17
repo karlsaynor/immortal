@@ -77,6 +77,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -181,7 +182,13 @@ private fun House(state: HouseState, actions: HouseActions, view: HouseView, wid
                 Pill("Try again", HubIcon.Refresh, onPress = actions.onTryAgain)
               }
       else -> {
-        if (rooms.size > 1) Tabs(rooms, view, margin)
+        if (rooms.size > 1) {
+          val names = rooms.map { it.name }
+          Tabs(
+              listOf(ALL) + names,
+              view.room?.takeIf { it in names } ?: ALL,
+              margin) { view.room = it.takeIf { it != ALL } }
+        }
         Swap(view.room, { it }) { room ->
           val these = rooms.filter { it.name == room }.ifEmpty { rooms }
           Rooms(these, rooms.size > these.size, state, actions, view, wide, margin)
@@ -216,8 +223,10 @@ internal fun IconButton(label: String, icon: HubIcon, size: Dp, onPress: () -> U
       }
 }
 
+private const val ALL = "All"
+
 @Composable
-private fun Tabs(rooms: List<HubRoom>, view: HouseView, margin: Dp) {
+internal fun Tabs(names: List<String>, now: String, margin: Dp, onChoose: (String) -> Unit) {
   val c = LocalHubColours.current
   Box(Modifier.padding(top = 8.dp)) {
     Row(
@@ -226,18 +235,17 @@ private fun Tabs(rooms: List<HubRoom>, view: HouseView, margin: Dp) {
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = margin),
         horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-          val names = rooms.map { it.name }
-          (listOf(null) + names).forEach { name ->
-            val chosen = name == view.room?.takeIf { it in names }
+          names.forEach { name ->
+            val chosen = name == now
             Box(
                 Modifier.height(72.dp)
                     .widthIn(min = 72.dp)
                     .width(IntrinsicSize.Max)
-                    .press(RoundedCornerShape(12.dp), Role.Tab) { view.room = name }
+                    .press(RoundedCornerShape(12.dp), Role.Tab) { onChoose(name) }
                     .semantics { selected = chosen },
                 contentAlignment = Alignment.Center) {
                   Label(
-                      name ?: "All",
+                      name,
                       26,
                       1.2f,
                       if (chosen) FontWeight.SemiBold else FontWeight.Medium,
@@ -266,11 +274,13 @@ private fun Rooms(
     wide: Boolean,
     margin: Dp,
 ) {
+  val scroll = rememberScrollState()
   Column(
       Modifier.bleed(margin)
           .fillMaxSize()
+          .fadingTop(scroll, 40.dp)
           .springy(Orientation.Vertical)
-          .verticalScroll(rememberScrollState())
+          .verticalScroll(scroll)
           .padding(
               start = margin, top = if (wide) 16.dp else 12.dp, end = margin, bottom = 40.dp)) {
         FlowRow(verticalArrangement = Arrangement.spacedBy(if (wide) 20.dp else 14.dp)) {
@@ -376,12 +386,15 @@ internal fun Words(
     modifier: Modifier = Modifier,
     weight: FontWeight = FontWeight.Normal,
     align: TextAlign = TextAlign.Start,
+    lines: Int = Int.MAX_VALUE,
 ) {
   Text(
       text,
       modifier,
       color = colour,
       textAlign = align,
+      maxLines = lines,
+      overflow = TextOverflow.Ellipsis,
       style =
           TextStyle(
               fontFamily = Figtree,
@@ -531,7 +544,7 @@ private fun Detail(d: HubDevice, actions: HouseActions, onClose: () -> Unit) {
         Pill("Try again", HubIcon.Refresh) { actions.onDevice(d) }
       }
     }
-    if (known && d.canDim) Brightness(d.level ?: 100) { actions.onLevel(d, it) }
+    if (known && d.canDim) Slider("Brightness", HubIcon.Brightness, d.level ?: 100) { actions.onLevel(d, it) }
     if (known && d.canColour) Colours(d.colour) { actions.onColour(d, it) }
     Column {
       Choice("Show on Home", HubIcon.Home, !d.hidden) { actions.onHome(d, d.hidden) }
@@ -555,7 +568,7 @@ private fun Toggle(on: Boolean, label: String, onPress: () -> Unit) {
 }
 
 @Composable
-private fun Switch(on: Boolean) {
+internal fun Switch(on: Boolean) {
   val c = LocalHubColours.current
   val along by animateDpAsState(if (on) 48.dp else 0.dp, spring(0.7f, 700f), label = "switch")
   val fill by animateColorAsState(if (on) c.accent else c.control, tween(200), label = "switch")
@@ -575,19 +588,27 @@ private fun Switch(on: Boolean) {
 }
 
 @Composable
-internal fun Choice(text: String, icon: HubIcon, on: Boolean, onPress: () -> Unit) {
+internal fun Choice(
+    text: String,
+    icon: HubIcon?,
+    on: Boolean,
+    detail: String? = null,
+    onPress: () -> Unit,
+) {
   Column(
       Modifier.press(RoundedCornerShape(12.dp), Role.Switch, onPress = onPress).semantics(
           mergeDescendants = true) {
             stateDescription = if (on) "On" else "Off"
           }) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 104.dp),
+            Modifier.fillMaxWidth().heightIn(min = 104.dp).padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically) {
-              HubGlyph(icon, 40.dp, 1.5f, LocalHubColours.current.ink)
-              Label(text, 26, 1.2f, FontWeight.Medium)
-              Spacer(Modifier.weight(1f))
+              icon?.let { HubGlyph(it, 40.dp, 1.5f, LocalHubColours.current.ink) }
+              Column(Modifier.weight(1f)) {
+                Words(text, 26, LocalHubColours.current.ink, weight = FontWeight.Medium)
+                detail?.let { Words(it, 22, LocalHubColours.current.inkMuted) }
+              }
               Switch(on)
             }
         Line()
@@ -595,12 +616,12 @@ internal fun Choice(text: String, icon: HubIcon, on: Boolean, onPress: () -> Uni
 }
 
 @Composable
-private fun Brightness(level: Int, onLevel: (Int) -> Unit) {
+internal fun Slider(name: String, icon: HubIcon, level: Int, onLevel: (Int) -> Unit) {
   val c = LocalHubColours.current
   val latest by rememberUpdatedState(onLevel)
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Label("Brightness", 26, 1.2f, FontWeight.Medium)
+      Label(name, 26, 1.2f, FontWeight.Medium)
       Label("$level%", 26, 1.2f, colour = c.inkMuted)
     }
     BoxWithConstraints(
@@ -610,7 +631,7 @@ private fun Brightness(level: Int, onLevel: (Int) -> Unit) {
             .background(c.control)
             .border(2.dp, c.outline, CircleShape)
             .semantics {
-              contentDescription = "Brightness"
+              contentDescription = name
               progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat(), 1f..100f)
               setProgress { latest(it.roundToInt().coerceIn(1, 100)); true }
             }
@@ -640,7 +661,7 @@ private fun Brightness(level: Int, onLevel: (Int) -> Unit) {
                   .width(80.dp + (maxWidth - 80.dp) * (level / 100f))
                   .background(c.accent, CircleShape)) {
                 Box(Modifier.align(Alignment.CenterStart).padding(start = 22.dp)) {
-                  HubGlyph(HubIcon.Brightness, 34.dp, 1.6f, c.onAccent)
+                  HubGlyph(icon, 34.dp, 1.6f, c.onAccent)
                 }
                 Box(
                     Modifier.align(Alignment.CenterEnd)

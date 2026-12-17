@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.immortal.launcher.R
+import com.immortal.launcher.hub.Figtree
 
 private val InterFontFamily =
     FontFamily(
@@ -82,3 +83,18 @@ val Typography =
                 lineHeight = 20.sp,
             ),
     )
+
+/** The same sizes in the hub's typeface. */
+internal val HubTypography =
+    Typography.run {
+      fun TextStyle.hub() = copy(fontFamily = Figtree)
+      copy(
+          headlineSmall = headlineSmall.hub(),
+          titleMedium = titleMedium.hub(),
+          bodyLarge = bodyLarge.hub(),
+          bodyMedium = bodyMedium.hub(),
+          bodySmall = bodySmall.hub(),
+          labelLarge = labelLarge.hub(),
+          labelMedium = labelMedium.hub(),
+          labelSmall = labelSmall.hub())
+    }

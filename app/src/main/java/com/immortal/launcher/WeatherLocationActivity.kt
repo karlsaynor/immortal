@@ -86,7 +86,7 @@ private fun WeatherLocationScreen(onDone: () -> Unit) {
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(Color(0xFF101012))
+              .background(settingsColours.page)
               .verticalScroll(rememberScrollState())
               .padding(horizontal = 28.dp, vertical = 32.dp),
   ) {
@@ -101,7 +101,7 @@ private fun WeatherLocationScreen(onDone: () -> Unit) {
           "Used for the weather, forecast, sunrise & sunset times, and ISS passes. " +
               "Automatic detection uses your internet connection, which can be off by a city " +
               "or two — search for your city below to pin it.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 16.sp,
           modifier = Modifier.padding(top = 6.dp),
       )
@@ -130,7 +130,7 @@ private fun WeatherLocationScreen(onDone: () -> Unit) {
       Spacer(Modifier.heightIn(min = 12.dp))
 
       Surface(
-          color = if (query.trim().isNotEmpty()) Color(0xFF2E6BE6) else Color(0xFF2A2A2C),
+          color = if (query.trim().isNotEmpty()) settingsColours.accent else settingsColours.control,
           shape = RoundedCornerShape(16.dp),
           modifier =
               Modifier.fillMaxWidth().tvFocusable(RoundedCornerShape(16.dp), focusScale = 1f) {
@@ -159,7 +159,7 @@ private fun WeatherLocationScreen(onDone: () -> Unit) {
       results.forEach { place ->
         Spacer(Modifier.heightIn(min = 10.dp))
         Surface(
-            color = Color(0xFF1C1C1E),
+            color = settingsColours.card,
             shape = RoundedCornerShape(16.dp),
             modifier =
                 Modifier.fillMaxWidth().tvFocusable(RoundedCornerShape(16.dp), focusScale = 1f) {
@@ -179,7 +179,7 @@ private fun WeatherLocationScreen(onDone: () -> Unit) {
       Spacer(Modifier.heightIn(min = 26.dp))
 
       Surface(
-          color = Color(0xFF1C1C1E),
+          color = settingsColours.card,
           shape = RoundedCornerShape(16.dp),
           modifier =
               Modifier.fillMaxWidth().tvFocusable(RoundedCornerShape(16.dp), focusScale = 1f) {
@@ -209,7 +209,7 @@ private fun WeatherLocationScreen(onDone: () -> Unit) {
       Spacer(Modifier.heightIn(min = 12.dp))
 
       Surface(
-          color = Color(0xFF1C1C1E),
+          color = settingsColours.card,
           shape = RoundedCornerShape(16.dp),
           modifier =
               Modifier.fillMaxWidth().tvFocusable(RoundedCornerShape(16.dp), focusScale = 1f) {

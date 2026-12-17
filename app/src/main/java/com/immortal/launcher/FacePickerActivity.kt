@@ -80,7 +80,7 @@ private fun FacePickerScreen() {
                   true
                 } else false
               }
-              .background(Color(0xFF101012))
+              .background(settingsColours.page)
               .verticalScroll(rememberScrollState())
               .padding(horizontal = 28.dp, vertical = 32.dp),
   ) {
@@ -88,7 +88,7 @@ private fun FacePickerScreen() {
       Text("Clock face", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
       Text(
           "Choose how the time looks on your screensaver.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 16.sp,
           modifier = Modifier.padding(top = 6.dp),
       )
@@ -132,7 +132,7 @@ private fun FacePickerScreen() {
         Text(
             "Photos only — no clock or widgets on the screensaver. The now-playing card still " +
                 "follows its own switch in screensaver settings.",
-            color = Color(0xFF9A9A9A),
+            color = settingsColours.muted,
             fontSize = 14.sp,
             modifier = Modifier.padding(top = 14.dp, start = 4.dp, end = 4.dp),
         )
@@ -147,7 +147,7 @@ private fun FacePickerScreen() {
       Text(
           "More faces — and premium layouts — are coming. Your photos keep showing behind the " +
               "clock; the flip clock takes over the whole screen on its own.",
-          color = Color(0xFF7C7C7C),
+          color = settingsColours.faint,
           fontSize = 13.sp,
           modifier = Modifier.padding(top = 14.dp, start = 4.dp, end = 4.dp),
       )
@@ -200,7 +200,7 @@ private fun SizeStepper(index: Int, onChange: (Int) -> Unit) {
 
 @Composable
 private fun PreviewButton(onClick: () -> Unit) {
-  Surface(color = Color(0xFF2E6BE6), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+  Surface(color = settingsColours.accent, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
     Text(
         "Preview",
         color = Color.White,

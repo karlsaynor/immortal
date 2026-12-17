@@ -269,7 +269,7 @@ private fun rememberDevices(context: Context): DevicesView {
 
 /** The time, redrawn on the system's own minute tick and whenever the clock is changed. */
 @Composable
-private fun rememberMinute(context: Context) =
+internal fun rememberMinute(context: Context) =
     produceState(System.currentTimeMillis()) {
       val receiver =
           object : BroadcastReceiver() {
@@ -288,7 +288,7 @@ private fun rememberMinute(context: Context) =
     }
 
 @Composable
-private fun rememberWeather(context: Context) =
+internal fun rememberWeather(context: Context) =
     produceState(HubCache.weather) {
       while (true) {
         val age = System.currentTimeMillis() - (HubCache.weather?.fetchedAt ?: 0)
@@ -319,7 +319,7 @@ private fun fetchWeather(context: Context): HubWeather? =
         .getOrNull()
 
 @Composable
-private fun rememberPlayer(context: Context): PlayerView? {
+internal fun rememberPlayer(context: Context): PlayerView? {
   var player by remember { mutableStateOf(HubCache.player) }
   DisposableEffect(Unit) {
     val main = Handler(Looper.getMainLooper())

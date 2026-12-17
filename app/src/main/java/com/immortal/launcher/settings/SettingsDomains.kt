@@ -42,6 +42,7 @@ import com.immortal.launcher.Weather
 import com.immortal.launcher.WeatherLocationActivity
 import com.immortal.launcher.ScreensaverConfig
 import com.immortal.launcher.SettingsGuard
+import com.immortal.launcher.hub.SaverFace
 import org.json.JSONArray
 
 /**
@@ -516,6 +517,36 @@ object SettingsDomains {
                       "Welcome screen",
                       get = { it.welcomeEnabled },
                       set = ScreensaverConfig::setWelcomeEnabled),
+                  // ---- The hub's own clocks (hub/Saver.kt) ----
+                  EnumSpec(
+                      "hubFace",
+                      "Clock",
+                      get = { it.hubFace },
+                      set = ScreensaverConfig::setHubFace,
+                      options = SaverFace.entries.map { it.id to it.title },
+                      coerce = oneOf(*SaverFace.entries.map { it.id }.toTypedArray()),
+                      visible = { c, _ -> Skins.current(c).photoControls }),
+                  BoolSpec(
+                      "showWeather",
+                      "Weather",
+                      get = { it.showWeather },
+                      set = ScreensaverConfig::setShowWeather,
+                      visible = { c, _ -> Skins.current(c).photoControls }),
+                  BoolSpec(
+                      "nightWhenDark",
+                      "Night clock when the room is dark",
+                      get = { it.nightWhenDark },
+                      set = ScreensaverConfig::setNightWhenDark,
+                      visible = { c, _ -> Skins.current(c).photoControls }),
+                  IntSpec(
+                      "nightBrightness",
+                      "Night brightness",
+                      get = { it.nightBrightness },
+                      set = ScreensaverConfig::setNightBrightness,
+                      min = 1,
+                      max = 100,
+                      format = { "$it%" },
+                      visible = { c, _ -> Skins.current(c).photoControls }),
               ),
           sections =
               mapOf(
@@ -543,7 +574,11 @@ object SettingsDomains {
                   "pauseAudioOnSleep" to "Sleep timer",
                   "closeAppOnSleep" to "Sleep timer",
                   "soundscape" to "Audio",
-                  "soundscapeVolume" to "Audio"),
+                  "soundscapeVolume" to "Audio",
+                  "hubFace" to "Clock",
+                  "showWeather" to "Clock",
+                  "nightWhenDark" to "Power & sleep",
+                  "nightBrightness" to "Power & sleep"),
           defaults = { ScreensaverConfig.Settings() },
           // The screensaver's post-apply side effects, lifted from the route layer (the same
           // reaffirm + overnight reschedule that `RemoteRoutes.applyConfig` / `FleetRoutes` run).

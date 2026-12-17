@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.service.dreams.DreamService
 import android.util.Log
+import com.immortal.launcher.hub.dim
 import android.view.MotionEvent
 
 /**
@@ -42,6 +43,7 @@ class PhotoDreamService : DreamService() {
       ScreensaverDismiss.launchChosenApp(this)
       finish()
     }
+    frame.onNight = { night -> dim(window, night, this) }
     val root = frame.view
     // Tap dismisses, horizontal swipe changes photo (handled by the controller).
     // Touch events are logged so spurious/phantom touches that end the dream are

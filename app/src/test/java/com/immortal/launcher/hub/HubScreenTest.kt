@@ -52,9 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = Application::class, qualifiers = "w1280dp-h800dp-land-mdpi")
-class HubScreenTest {
-  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
+class HubScreenTest : HubPictures() {
   private val clock = ClockText("10", "24", "Thursday", "17 December")
   private val longClock = ClockText("20", "08", "Wednesday", "30 September")
   private val rain = HubWeather(9, 11, 6, 61, true, 481, 952, 0)
@@ -76,36 +74,6 @@ class HubScreenTest {
           HubDevice("6", "Fan", HubIcon.Bulb, DeviceState.OFFLINE))
 
   private fun check(name: String, state: HubState) = check(name) { HubScreen(state, HubActions()) }
-
-  private fun check(name: String, content: @Composable () -> Unit) {
-    compose.setContent { content() }
-    compose.waitForIdle()
-    val view = compose.activity.window.decorView.findViewById<View>(android.R.id.content)
-    val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-    view.draw(Canvas(picture))
-    File("build/hub-screens").apply { mkdirs() }.resolve("$name.png").outputStream().use {
-      picture.compress(Bitmap.CompressFormat.PNG, 100, it)
-    }
-    val nodes = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
-    nodes.fetchSemanticsNodes().forEach { n ->
-      if (SemanticsActions.OnClick in n.config) {
-        assertTrue("$name: ${n.config} is too small", n.size.width >= 72 && n.size.height >= 72)
-      }
-      // What scrolls may be off the screen.
-      if (generateSequence(n) { it.parent }.any { SemanticsActions.ScrollBy in it.config }) return@forEach
-      val at = n.positionInRoot
-      // Through any shrinking, which the node's own size does not include.
-      val end =
-          n.layoutInfo.coordinates.localToRoot(
-              Offset(n.size.width.toFloat(), n.size.height.toFloat()))
-      assertTrue("$name: ${n.config} runs off the side", at.x >= 0 && end.x <= view.width + 1)
-      // A line of text reports the font's own box, a sixth of which is blank above and below.
-      val blank = if (SemanticsProperties.Text in n.config) n.size.height / 6f else 0f
-      assertTrue(
-          "$name: ${n.config} runs off the end",
-          at.y + blank >= 0 && end.y - blank <= view.height)
-    }
-  }
 
   @Test fun landscape_today() = check("landscape-today", HubState(clock, true, rain))
 
@@ -144,6 +112,13 @@ class HubScreenTest {
     }
     compose.onNodeWithText("Corner lamp", substring = true).performClick()
     assertEquals(listOf("3"), pressed)
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun theHouseButton_saysHowManyAreOn_whicheverWayUp() {
+    compose.setContent { HubScreen(HubState(clock, true, rain, devices = devices, house = "5 on"), HubActions()) }
+    compose.onNodeWithText("5 on").assertIsDisplayed()
   }
 
   @Test fun landscape_noInternet() = check("landscape-no-internet", HubState(clock, true))
@@ -239,7 +214,7 @@ class HubScreenTest {
     compose.onNodeWithText("Spotify").performClick()
     compose.onNodeWithText("Get more").performClick()
     compose.onNodeWithText("Installer").assertDoesNotExist()
-    compose.onNodeWithText("Show 1 hidden").performScrollTo().performClick()
+    compose.onNodeWithText("Show 1 hidden app").performScrollTo().performClick()
     compose.onNodeWithText("Installer").performScrollTo().performTouchInput { longClick() }
     compose.onNodeWithText("Show in Apps").performClick()
     compose.onNodeWithContentDescription("Close").performClick()
@@ -362,6 +337,18 @@ class HubScreenTest {
   @Test fun landscape_photoNone() = photos("landscape-photo-none") { open = true; scenery = Scenery.NotChosen }
 
   @Test fun landscape_photoLost() = photos("landscape-photo-lost") { open = true; scenery = Scenery.Lost }
+
+  @Test
+  fun theIntroduction_waitsForThePhotos_ratherThanCoverTheNightClock() {
+    val s = PhotoState(PhotoActions()).apply { intro = true; nightOnly = true }
+    compose.setContent { PhotoOverlay(s) }
+    compose.onNodeWithText("Got it").assertDoesNotExist()
+    s.nightOnly = false
+    compose.onNodeWithText("Got it").assertExists()
+    s.night = true // the room has gone dark
+    compose.waitForIdle()
+    compose.onNodeWithText("Got it").assertDoesNotExist()
+  }
 
   @Test fun landscape_photoFirst() = photos("landscape-photo-first") { intro = true; light = true }
 

@@ -7,6 +7,7 @@
 
 package com.immortal.launcher.hub
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,11 +68,21 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.immortal.launcher.Curation
+import com.immortal.launcher.BootAppsActivity
+import com.immortal.launcher.ChimeSettingsActivity
+import com.immortal.launcher.DeviceHealthActivity
 import com.immortal.launcher.ImmortalSettingsActivity
+import com.immortal.launcher.MqttActivity
+import com.immortal.launcher.MultiRoomActivity
+import com.immortal.launcher.RemotePairActivity
 import com.immortal.launcher.ScreensaverSettingsActivity
+import com.immortal.launcher.Skins
+import com.immortal.launcher.SleepSettingsActivity
 import com.immortal.launcher.StoreActivity
+import com.immortal.launcher.SunriseSettingsActivity
 import com.immortal.launcher.ToolsActivity
 import com.immortal.launcher.WeatherLocationActivity
+import com.immortal.launcher.settings.SettingsDomains
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,17 +112,29 @@ enum class SettingsLink(val title: String, val detail: String, val icon: HubIcon
   Android("Android settings", "Permissions and developer options", HubIcon.Apps),
 }
 
+/** A page one step further in than the list of settings, and the page it came [from]. */
+enum class SettingsStep(val from: SettingsStep? = null) {
+  Screensaver,
+  HiddenPhotos(Screensaver),
+  MoreSaver(Screensaver),
+  Immortal,
+}
+
 /** Where someone is within Apps. */
 class AppsView(settings: Boolean = false, app: String? = null, showHidden: Boolean = false) {
   var settings by mutableStateOf(settings)
   /** The app whose sheet is open. */
   var app by mutableStateOf(app)
   var showHidden by mutableStateOf(showHidden)
+  var step by mutableStateOf<SettingsStep?>(null)
+  /** Kept while looking at the pages beyond it. */
+  internal val saver = SaverSettingsView()
 
   /** Closes the innermost thing that is open; false when that is Apps itself. */
   fun back(): Boolean {
     when {
       app != null -> app = null
+      step != null -> step = step?.from
       settings -> settings = false
       else -> return false
     }
@@ -181,11 +205,13 @@ private fun Page(
           Label(title, 48, 1.15f, spacing = -0.02f, modifier = Modifier.weight(1f).semantics { heading() })
           button()
         }
+    val scroll = rememberScrollState()
     Column(
         Modifier.bleed(margin)
             .fillMaxSize()
+            .fadingTop(scroll, 40.dp)
             .springy(Orientation.Vertical)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(start = margin, top = 36.dp, end = margin, bottom = 40.dp)) {
           content()
         }
@@ -201,31 +227,35 @@ private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: B
   val tiles: List<HubApp?> = shown + (if (view.showHidden) hidden else emptyList()) + null
   Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
     tiles.chunked(columns).forEach { row ->
-      Row(Modifier.fillMaxWidth()) {
+      // Wider than its circle by this much each side, so that the circles meet the margins.
+      Row(Modifier.bleed((TILE - CIRCLE) / 2).fillMaxWidth(), Arrangement.SpaceBetween) {
         row.forEach { app ->
-          Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-            if (app == null) MoreApps(actions.onMore)
-            else
-                Tile(app.name, if (app in hidden) 0.5f else 1f, { view.app = app.id }, { actions.onOpen(app) }) {
-                  app.icon?.let {
-                    Image(it, null, Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)))
-                  }
+          if (app == null) MoreApps(actions.onMore)
+          else
+              Tile(app.name, if (app in hidden) 0.5f else 1f, { view.app = app.id }, { actions.onOpen(app) }) {
+                app.icon?.let {
+                  Image(it, null, Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)))
                 }
-          }
+              }
         }
-        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        repeat(columns - row.size) { Spacer(Modifier.width(TILE)) }
       }
     }
     if (hidden.isNotEmpty()) {
       Pill(
-          if (view.showHidden) "Put hidden apps away" else "Show ${hidden.size} hidden",
+          if (view.showHidden) "Put hidden apps away"
+          else "Show ${hidden.size} hidden ${if (hidden.size == 1) "app" else "apps"}",
           HubIcon.Hide,
-          style = PillStyle.Plain) {
+          style = PillStyle.Plain,
+          modifier = Modifier.offset(x = (-28).dp)) {
             view.showHidden = !view.showHidden
           }
     }
   }
 }
+
+private val TILE = 174.dp
+private val CIRCLE = 132.dp
 
 @Composable
 private fun MoreApps(onPress: () -> Unit) =
@@ -242,18 +272,18 @@ private fun Tile(
     picture: @Composable () -> Unit,
 ) {
   Column(
-      Modifier.width(174.dp)
+      Modifier.width(TILE)
           .alpha(strength)
           .press(onHold = onHold, onPress = onPress)
           .semantics(mergeDescendants = true) {},
       verticalArrangement = Arrangement.spacedBy(12.dp),
       horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(132.dp).background(LocalHubColours.current.control, CircleShape),
+            Modifier.size(CIRCLE).background(LocalHubColours.current.control, CircleShape),
             contentAlignment = Alignment.Center) {
               picture()
             }
-        Label(name, 26, 1.2f, FontWeight.Medium, clip = true)
+        Words(name, 24, LocalHubColours.current.ink, weight = FontWeight.Medium, align = TextAlign.Center, lines = 2)
       }
 }
 
@@ -375,6 +405,27 @@ internal fun Apps(light: Boolean, view: AppsView, onHome: () -> Unit) {
     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         .onFailure { Log.w("ImmortalHub", "could not open: ${it.javaClass.simpleName}") }
   }
+  Swap(view.step, { it }, modifier = Modifier.fillMaxSize()) { step ->
+    when (step) {
+      SettingsStep.Screensaver ->
+          SaverSettings(
+              light,
+              view.saver,
+              back,
+              onHome,
+              { view.step = SettingsStep.HiddenPhotos },
+              { view.step = SettingsStep.MoreSaver })
+      SettingsStep.HiddenPhotos -> HiddenPage(light, back, onHome)
+      SettingsStep.MoreSaver ->
+          SettingsPage(light, "More options", back, onHome) { wide ->
+            SpecRows(SettingsDomains.screensaver, wide, SAVER_HAS)
+            SpecRows(SettingsDomains.calendar, wide, heading = "Calendar")
+          }
+      SettingsStep.Immortal ->
+          SettingsPage(light, "Immortal settings", back, onHome) { wide ->
+            ImmortalPage(wide, ::open)
+          }
+      null ->
   AppsScreen(
       AppsState(
           light,
@@ -397,8 +448,51 @@ internal fun Apps(light: Boolean, view: AppsView, onHome: () -> Unit) {
           // Android asks before anything goes.
           onRemove = { open(Intent(Intent.ACTION_DELETE, Uri.parse("package:${it.id}"))) },
           onMore = { open(Intent(context, StoreActivity::class.java)) },
-          onLink = { open(it.intent(context)) }),
+          onLink = {
+            when (it) {
+              SettingsLink.Screensaver -> view.step = SettingsStep.Screensaver
+              SettingsLink.Hub -> view.step = SettingsStep.Immortal
+              else -> open(it.intent(context))
+            }
+          }),
       view)
+    }
+  }
+}
+
+/** What has a place of its own in the hub, or is only for the classic look. */
+internal val HUB_LEAVES_OUT =
+    setOf("weatherLocation", "multiRoomEnabled", "snapcastHost", "maPort", "maUsername", "maPassword")
+
+/** Immortal's own settings, then the features that need a whole screen to set up. */
+@Composable
+private fun ImmortalPage(wide: Boolean, open: (Intent) -> Unit) {
+  val context = LocalContext.current
+  SpecRows(SettingsDomains.immortal, wide, HUB_LEAVES_OUT) {
+    // Another look has another Home, so start again with that one.
+    if (Skins.current(context) !== HubSkin) (context as? Activity)?.recreate()
+  }
+  Label(
+      "Features",
+      30,
+      1.2f,
+      FontWeight.SemiBold,
+      modifier = Modifier.padding(top = 28.dp, bottom = 4.dp).semantics { heading() })
+  fun go(title: String, detail: String, icon: HubIcon, screen: Class<*>): @Composable () -> Unit = {
+    ValueRow(title, detail, icon) { open(Intent(context, screen)) }
+  }
+  Rows(
+      wide,
+      listOf(
+          go("Chimes and spoken time", "On the hour, with quiet hours", HubIcon.Speaker, ChimeSettingsActivity::class.java),
+          go("Sleep and idle", "When the screen turns off", HubIcon.Moon, SleepSettingsActivity::class.java),
+          go("Wake-up light", "Brightens the screen at a set time", HubIcon.Sunrise, SunriseSettingsActivity::class.java),
+          go("Phone remote", "Set things up from your phone", HubIcon.Phone, RemotePairActivity::class.java),
+          go("Home Assistant", "Share this Portal’s state over MQTT", HubIcon.Home, MqttActivity::class.java),
+          go("Multi-room audio", "Play along with other speakers", HubIcon.Speaker, MultiRoomActivity::class.java),
+          go("Start on boot", "Apps to open when the Portal starts", HubIcon.Power, BootAppsActivity::class.java),
+          go("Check this Portal", "Permissions, and how to fix them", HubIcon.Check, DeviceHealthActivity::class.java),
+          go("Everything else", "Immortal’s full settings page", HubIcon.Sliders, ImmortalSettingsActivity::class.java)))
 }
 
 /** What it opens, or null when this Portal has no such thing. */

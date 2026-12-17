@@ -50,6 +50,7 @@ object ScreensaverConfig {
   const val FIT_FIT = "fit" // letterbox to show the whole image
   const val DEFAULT_INTERVAL = 30
   const val DEFAULT_ALBUM_REFRESH_MIN = 60
+  const val DEFAULT_NIGHT_BRIGHTNESS = 8
   // On-device media-cache storage limit, in GB (the "Storage limit" control's range). Capped at
   // 32 — the most any Portal ships with (Portal+ = 32 GB; the 10" units are 16 GB), and the
   // runtime budget is further bounded by actual free space (see MediaCache.defaultBudget).
@@ -231,6 +232,12 @@ object ScreensaverConfig {
       // Fill letterbox sidebars in fit mode with a blurred copy of the photo. On by default.
       // Turn off to show clean solid black bars (issue #199).
       val blurBackground: Boolean = true,
+      // The hub's own clock over the photos (hub/Saver.kt), in place of [faceId].
+      val hubFace: String = "corner",
+      val showWeather: Boolean = true,
+      // The hub's dim clock: also when the room goes dark, and how bright the screen is for it.
+      val nightWhenDark: Boolean = false,
+      val nightBrightness: Int = DEFAULT_NIGHT_BRIGHTNESS,
   ) {
     /** True when the idle screen-off timeout is active. */
     val idleSleepOn: Boolean
@@ -339,6 +346,10 @@ object ScreensaverConfig {
         dismissHaDashboard = p.getString("dismiss_ha_dashboard", null),
         cropVertical = p.getBoolean("crop_vertical", false),
         blurBackground = p.getBoolean("blur_background", true),
+        hubFace = p.getString("hub_face", "corner") ?: "corner",
+        showWeather = p.getBoolean("show_weather", true),
+        nightWhenDark = p.getBoolean("night_when_dark", false),
+        nightBrightness = p.getInt("night_brightness", DEFAULT_NIGHT_BRIGHTNESS).coerceIn(1, 100),
     )
   }
 
@@ -347,6 +358,20 @@ object ScreensaverConfig {
 
   fun setBlurBackground(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("blur_background", on).apply()
+
+  fun setHubFace(c: Context, face: String) = prefs(c).edit().putString("hub_face", face).apply()
+
+  fun setShowWeather(c: Context, on: Boolean) =
+      prefs(c).edit().putBoolean("show_weather", on).apply()
+
+  fun setNightWhenDark(c: Context, on: Boolean) =
+      prefs(c).edit().putBoolean("night_when_dark", on).apply()
+
+  fun setNightBrightness(c: Context, percent: Int) =
+      prefs(c).edit().putInt("night_brightness", percent.coerceIn(1, 100)).apply()
+
+  /** Goes back to a source that is already set up. */
+  fun setSource(c: Context, source: String) = prefs(c).edit().putString("source", source).apply()
 
   fun setSoundscape(c: Context, s: String) = prefs(c).edit().putString("soundscape", s).apply()
 

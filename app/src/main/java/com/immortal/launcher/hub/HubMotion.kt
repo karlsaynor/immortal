@@ -141,6 +141,19 @@ internal fun Modifier.fadingEnds(scroll: ScrollState, width: Dp): Modifier =
           if (scroll.canScrollForward) fade(size.width, size.width - w)
         }
 
+/** The same for what scrolls up under a heading. */
+internal fun Modifier.fadingTop(scroll: ScrollState, height: Dp): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+          drawContent()
+          // Only as much as has gone, so that it does not come on all at once.
+          val h = minOf(scroll.value.toFloat(), height.toPx())
+          if (h > 0)
+              drawRect(
+                  Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, h),
+                  blendMode = BlendMode.DstIn)
+        }
+
 /** Rises gently into place when first shown, each [order] a moment after the one before. */
 internal fun Modifier.arriving(order: Int): Modifier = composed {
   val shown = remember { Animatable(0f) }

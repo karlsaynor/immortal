@@ -66,7 +66,7 @@ private fun AlbumUrlEntryScreen(onSave: (String) -> Unit, onCancel: () -> Unit) 
   Column(
       modifier =
           Modifier.fillMaxSize()
-              .background(Color(0xFF101012))
+              .background(settingsColours.page)
               .verticalScroll(rememberScrollState())
               .padding(horizontal = 28.dp, vertical = 32.dp),
   ) {
@@ -80,7 +80,7 @@ private fun AlbumUrlEntryScreen(onSave: (String) -> Unit, onCancel: () -> Unit) 
       Text(
           "Paste a public link from iCloud Shared Albums, Google Photos, or Synology Photos. " +
               "Make sure it's shared as \"anyone with the link\" — Immortal can't sign in.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 16.sp,
           modifier = Modifier.padding(top = 6.dp),
       )
@@ -105,7 +105,7 @@ private fun AlbumUrlEntryScreen(onSave: (String) -> Unit, onCancel: () -> Unit) 
             supported -> "Looks like a $provider link."
             else -> "That doesn't look like a supported share link yet."
           },
-          color = if (supported || trimmed.isEmpty()) Color(0xFF9A9A9A) else Color(0xFFE89090),
+          color = if (supported || trimmed.isEmpty()) settingsColours.muted else Color(0xFFE89090),
           fontSize = 13.sp,
           modifier = Modifier.padding(top = 10.dp, start = 4.dp),
       )
@@ -113,7 +113,7 @@ private fun AlbumUrlEntryScreen(onSave: (String) -> Unit, onCancel: () -> Unit) 
       Spacer(Modifier.heightIn(min = 26.dp))
 
       Surface(
-          color = if (supported) Color(0xFF2E6BE6) else Color(0xFF2A2A2C),
+          color = if (supported) settingsColours.accent else settingsColours.control,
           shape = RoundedCornerShape(16.dp),
           modifier =
               Modifier.fillMaxWidth().then(initialFocus).tvFocusable(RoundedCornerShape(16.dp), focusScale = 1f) {
@@ -133,7 +133,7 @@ private fun AlbumUrlEntryScreen(onSave: (String) -> Unit, onCancel: () -> Unit) 
       Spacer(Modifier.heightIn(min = 12.dp))
 
       Surface(
-          color = Color(0xFF1C1C1E),
+          color = settingsColours.card,
           shape = RoundedCornerShape(16.dp),
           modifier =
               Modifier.fillMaxWidth().tvFocusable(RoundedCornerShape(16.dp), focusScale = 1f) {

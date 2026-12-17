@@ -40,6 +40,7 @@ import com.immortal.launcher.hub.HubLight
 import com.immortal.launcher.hub.PhotoActions
 import com.immortal.launcher.hub.PhotoControls
 import com.immortal.launcher.hub.Scenery
+import com.immortal.launcher.hub.isBright
 import com.immortal.launcher.hub.mounted
 import com.immortal.launcher.hub.wantsCompany
 import java.net.HttpURLConnection
@@ -263,6 +264,10 @@ class PhotoFrameController(
   /** The photo on screen, or the two of them. */
   internal var onShow: List<Bitmap> = emptyList()
     private set
+  /** Show only the hub's dim clock, for the overnight hours. */
+  var nightOnly = false
+  /** Told when there is only the dim clock, so that the host can dim the screen too. */
+  var onNight: ((Boolean) -> Unit)? = null
   private var justHidden: List<Bitmap> = emptyList()
   // Photos passed over in a row as hidden or unreadable, so that a folder of nothing else ends.
   private var localSkips = 0
@@ -302,7 +307,7 @@ class PhotoFrameController(
           controls?.moved()
           if (dx < 0) next() else prev()
         } else if (abs(dx) < 48 && abs(dy) < 48) {
-          controls?.toggle() ?: onExit?.invoke()
+          controls?.takeIf { !it.state.night }?.toggle() ?: onExit?.invoke()
         }
       }
     }
@@ -321,7 +326,9 @@ class PhotoFrameController(
     calendarTick.run()
     // Build + drive the overlay from the user's selected face ([FaceCatalog]); faceOverride lets
     // the debug preview harness (and the overnight night clock) render a specific face instead.
-    faceRenderer.start(faceOverride ?: FaceCatalog.active(context))
+    // The hub has clocks of its own.
+    if (controls == null) faceRenderer.start(faceOverride ?: FaceCatalog.active(context))
+    if (nightOnly) return
 
     // --- fork features layered on top of the Face overlay ---
     // Only spin up TTS when the welcome overlay will actually speak. The greeting uses the
@@ -562,7 +569,7 @@ class PhotoFrameController(
               hiddenPhotos.remove(justHidden)
               step(-justHidden.size.coerceAtLeast(1))
             },
-            onAddPhotos = { leaveFor(ScreensaverSettingsActivity::class.java) },
+            onAddPhotos = { leaveFor(ScreensaverSourcesActivity::class.java) },
             onTryAgain = {
               stopTicks()
               remoteReresolveStreak = 0
@@ -570,10 +577,9 @@ class PhotoFrameController(
               play(source)
             })
     controls =
-        PhotoControls(context, actions, ::hold) { open ->
-              faceRenderer.view.animate().alpha(if (open) 0f else 1f).setDuration(220).start()
-            }
+        PhotoControls(context, actions, ::hold) { onNight?.invoke(it) }
             .also {
+              it.state.nightOnly = nightOnly
               it.start(root)
               root.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH))
             }
@@ -1405,7 +1411,11 @@ class PhotoFrameController(
 
   private fun showVideo(path: String, g: Int) {
     localSkips = 0
-    controls?.state?.film = true
+    controls?.state?.let {
+      it.film = true
+      it.photo = true
+      it.bright = false
+    }
     cancelKenBurns()
     faceRenderer.setCaption(null, null)
     photo.setImageDrawable(null)
@@ -1565,7 +1575,11 @@ class PhotoFrameController(
         }
       }
     }
-    controls?.state?.film = true
+    controls?.state?.let {
+      it.film = true
+      it.photo = true
+      it.bright = false
+    }
     cancelKenBurns()
     faceRenderer.setCaption(null, null)
     photo.setImageDrawable(null)
@@ -1773,6 +1787,10 @@ class PhotoFrameController(
 
   private fun show(bmp: Bitmap) {
     faceRenderer.setCaption(null, null)
+    controls?.state?.let {
+      it.photo = true
+      it.bright = isBright(bmp)
+    }
 
     val targetLayer = incomingLayer
     val outgoingLayer = currentLayer

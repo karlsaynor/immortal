@@ -22,6 +22,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.immortal.launcher.hub.dim
 
 /**
  * Full-screen photo frame as a normal activity. Two jobs:
@@ -46,13 +47,15 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
   // Overnight "night clock" mode: this activity is the dimmed bedside flip clock for the window.
   private var nightClock = false
+  // The night clock shown from its settings, at any hour.
+  private var tryingNight = false
   private val nightWatch = Handler(Looper.getMainLooper())
   // While showing the night clock, bow out the moment the window ends (within a minute), restoring
   // normal brightness and handing back to the launcher.
   private val nightWatchTick =
       object : Runnable {
         override fun run() {
-          if (!SleepScheduler.isOvernightNow(this@PhotoFramePreviewActivity)) {
+          if (!tryingNight && !SleepScheduler.isOvernightNow(this@PhotoFramePreviewActivity)) {
             finish()
             return
           }
@@ -81,7 +84,10 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     }
     // Overnight behaviour: dark mode → don't show photos, just blank. Night-clock mode → fall
     // through and render the dimmed flip clock instead.
-    nightClock = SleepScheduler.isOvernightNow(this) && ScreensaverConfig.load(this).overnightNightClock
+    tryingNight = intent.getBooleanExtra(EXTRA_NIGHT, false)
+    nightClock =
+        tryingNight ||
+            SleepScheduler.isOvernightNow(this) && ScreensaverConfig.load(this).overnightNightClock
     if (SleepScheduler.isOvernightNow(this) && !nightClock) {
       ScreenControl.sleep(this)
       finish()
@@ -113,10 +119,16 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     if (nightClock) {
       // Bedside clock: force the screen on for the window and dim it to a soft glow. Brightness is
       // window-scoped, so it restores automatically when this activity finishes (tap, or window end).
-      frame.faceOverride = Face.flipNight(this)
       window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      window.attributes = window.attributes.apply { screenBrightness = NIGHT_BRIGHTNESS }
+      if (Skins.current(this).photoControls) {
+        frame.nightOnly = true
+        dim(window, true, this)
+      } else {
+        frame.faceOverride = Face.flipNight(this)
+        window.attributes = window.attributes.apply { screenBrightness = NIGHT_BRIGHTNESS }
+      }
     } else {
+      frame.onNight = { night -> dim(window, night, this) }
       applyKeepScreenOn()
       // Debug preview harness: render an arbitrary face (mantelframe WidgetConfig shape) instead
       // of the classic one, for fast on-device iteration. The face JSON is passed base64-encoded
@@ -168,7 +180,8 @@ class PhotoFramePreviewActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     val nextNightClock =
-        SleepScheduler.isOvernightNow(this) && ScreensaverConfig.load(this).overnightNightClock
+        intent.getBooleanExtra(EXTRA_NIGHT, false) ||
+            SleepScheduler.isOvernightNow(this) && ScreensaverConfig.load(this).overnightNightClock
     launchDismissOnExit = intent.getBooleanExtra(EXTRA_LAUNCH_DISMISS_APP, false) && !nextNightClock
     if (nextNightClock != nightClock) {
       // The overnight alarm can reuse a daytime frame. Let onCreate rebuild the face,
@@ -230,6 +243,9 @@ class PhotoFramePreviewActivity : ComponentActivity() {
 
     /** When true, the launched frame shows the welcome-back overlay (presence-triggered starts). */
     const val EXTRA_SHOW_WELCOME = "show_welcome"
+
+    /** When true, shows the night clock whatever the time, to see how it looks. */
+    const val EXTRA_NIGHT = "night"
 
     /**
      * When true, a tap-to-dismiss honours the "open when dismissed" target ([ScreensaverDismiss]).

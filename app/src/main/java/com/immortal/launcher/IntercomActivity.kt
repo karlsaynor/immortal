@@ -101,7 +101,7 @@ private fun IntercomScreen() {
     ) {
       Text("Intercom", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
       Text("One-way audio between two Portals on the same Wi-Fi. No internet, no servers.",
-          color = Color(0xFF9A9A9A), fontSize = 15.sp, textAlign = TextAlign.Center)
+          color = settingsColours.muted, fontSize = 15.sp, textAlign = TextAlign.Center)
 
       if (myIp.isNotBlank()) {
         Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),

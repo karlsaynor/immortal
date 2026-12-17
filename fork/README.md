@@ -38,6 +38,12 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   (`hub/Photos.kt`), as shared albums change their addresses. "Fit" without the blurred background puts whole photos on
   a mount, two together where there is room. `PhotoFrameController` is upstream's and still finds the photos.
 - **Weather** (`hub/WeatherScreen.kt`) opens by tapping the weather on Home. Open-Meteo, Celsius, mph.
+- **Screensaver** (`hub/Saver.kt`): four clocks over the photos, and a dim one on black for the night hours or a dark
+  room. They are drawn in the same layer as the controls, in place of upstream's faces, which Classic keeps. The
+  Portal Mini's light sensor counts in whole lux and reads 0 or 1 in the dark.
+- **Settings** (`hub/SettingsRows.kt`, `hub/SaverSettings.kt`): `SpecRows` draws any `SettingsDomain` in the hub's
+  design, so a setting added upstream turns up by itself. Upstream's own settings screens take their colours from
+  `SettingsColours.kt`: the hub's under Hub, and what they always were under Classic.
 - **Photo frame**: Meta's Home makes itself the screensaver when it opens; `SettingsGuard.watchScreensaver`
   takes it back at once.
 - **Movement** is in `hub/HubMotion.kt` and follows Android's animation setting.

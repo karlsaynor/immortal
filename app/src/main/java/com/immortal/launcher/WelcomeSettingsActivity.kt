@@ -122,7 +122,7 @@ private fun WelcomeSettingsScreen() {
                     true
                   } else false
                 }
-                .background(Color(0xFF101012))
+                .background(settingsColours.page)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 32.dp),
     ) {
@@ -130,7 +130,7 @@ private fun WelcomeSettingsScreen() {
         Text("Welcome Overlay", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
         Text(
             "Customize the greeting shown when the screensaver wakes up.",
-            color = Color(0xFF9A9A9A),
+            color = settingsColours.muted,
             fontSize = 16.sp,
             modifier = Modifier.padding(top = 6.dp),
         )
@@ -178,7 +178,7 @@ private fun WelcomeSettingsScreen() {
         Text(
             "Voice for the spoken greeting, from the voices installed on this device. " +
                 "Tap Test to hear it. (Enable \"Speak greeting\" above for it to play on wake.)",
-            color = Color(0xFF7C7C7C),
+            color = settingsColours.faint,
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp),
         )
@@ -225,7 +225,7 @@ private fun WelcomeSettingsScreen() {
         }
         Text(
             "How long the welcome overlay displays before auto-dismissing.",
-            color = Color(0xFF7C7C7C),
+            color = settingsColours.faint,
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp),
         )
@@ -265,7 +265,7 @@ private fun WelcomeSettingsScreen() {
         }
         Text(
             "Background darkness behind the welcome text (0% = transparent, 100% = opaque).",
-            color = Color(0xFF7C7C7C),
+            color = settingsColours.faint,
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp),
         )
@@ -296,7 +296,7 @@ private fun WelcomeSettingsScreen() {
         Text(
             "Tip: The welcome overlay appears when the screensaver starts from sleep. " +
                 "Tap anywhere on the overlay to dismiss it early, or wait for it to auto-fade.",
-            color = Color(0xFF7C7C7C),
+            color = settingsColours.faint,
             fontSize = 13.sp,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp),
         )
@@ -424,8 +424,8 @@ private fun EditableTextRow(label: String, value: String, onChange: (String) -> 
           colors = TextFieldDefaults.colors(
               focusedTextColor = Color.White,
               unfocusedTextColor = Color.White,
-              focusedContainerColor = Color(0xFF2A2A2C),
-              unfocusedContainerColor = Color(0xFF2A2A2C),
+              focusedContainerColor = settingsColours.control,
+              unfocusedContainerColor = settingsColours.control,
           ),
       )
       Spacer(Modifier.width(8.dp))
@@ -433,7 +433,7 @@ private fun EditableTextRow(label: String, value: String, onChange: (String) -> 
         onChange(tempValue)
         editing = false
       }) {
-        Text("Save", color = Color(0xFF8AB4F8))
+        Text("Save", color = settingsColours.link)
       }
     } else {
       Text(

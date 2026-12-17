@@ -133,7 +133,7 @@ private fun SleepSettingsScreen() {
     Column(
         modifier =
             Modifier.fillMaxSize()
-                .background(Color(0xFF111111))
+                .background(settingsColours.pageOr(Color(0xFF111111)))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,7 +143,7 @@ private fun SleepSettingsScreen() {
       Text(
           if (settings.sleepTimerEnabled) "Set the timer, then start the countdown."
           else "Enable Sleep Timer below before starting.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 15.sp,
           textAlign = TextAlign.Center,
       )
@@ -246,7 +246,7 @@ private fun SleepSettingsScreen() {
       Spacer(Modifier.size(8.dp))
       Text(
           "When the timer reaches zero, Immortal pauses audio, closes itself, disables the screensaver, and locks the screen.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 13.sp,
           textAlign = TextAlign.Center,
       )

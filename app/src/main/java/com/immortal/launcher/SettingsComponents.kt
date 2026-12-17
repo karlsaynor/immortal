@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.sp
 internal fun SectionLabel(text: String) {
   Text(
       text.uppercase(),
-      color = Color(0xFF7C7C7C),
+      color = settingsColours.faint,
       fontSize = 13.sp,
       fontWeight = FontWeight.SemiBold,
       modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
@@ -72,7 +72,7 @@ internal fun SectionLabel(text: String) {
 @Composable
 internal fun Card(content: @Composable () -> Unit) {
   Surface(
-      color = Color(0xFF1C1C1E),
+      color = settingsColours.card,
       shape = RoundedCornerShape(18.dp),
       modifier = Modifier.fillMaxWidth(),
   ) {
@@ -83,7 +83,7 @@ internal fun Card(content: @Composable () -> Unit) {
 /** A hairline divider between rows in a [Card]. */
 @Composable
 internal fun Divider() {
-  Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0x14FFFFFF)))
+  Spacer(Modifier.fillMaxWidth().height(1.dp).background(settingsColours.line))
 }
 
 /**
@@ -120,8 +120,8 @@ internal fun NavRow(title: String, value: String, onClick: () -> Unit) {
       verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
-    Text(value, color = Color(0xFF9A9A9A), fontSize = 15.sp)
-    Text("  ›", color = Color(0xFF7C7C7C), fontSize = 20.sp)
+    Text(value, color = settingsColours.muted, fontSize = 15.sp)
+    Text("  ›", color = settingsColours.faint, fontSize = 20.sp)
   }
 }
 
@@ -151,7 +151,7 @@ internal fun SelectableRow(title: String, subtitle: String, selected: Boolean, o
   ) {
     Column(modifier = Modifier.weight(1f)) {
       Text(title, color = Color.White, fontSize = 17.sp)
-      Text(subtitle, color = Color(0xFF9A9A9A), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+      Text(subtitle, color = settingsColours.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
     }
     RadioButton(selected = selected, onClick = null)
   }
@@ -165,13 +165,13 @@ internal fun Segmented(
     onSelect: (String) -> Unit,
 ) {
   Row(
-      modifier = Modifier.background(Color(0xFF2A2A2C), RoundedCornerShape(12.dp)).padding(3.dp),
+      modifier = Modifier.background(settingsColours.control, RoundedCornerShape(12.dp)).padding(3.dp),
       horizontalArrangement = Arrangement.spacedBy(2.dp),
   ) {
     options.forEach { (label, value) ->
       val on = value == selected
       Surface(
-          color = if (on) Color(0xFF2E6BE6) else Color.Transparent,
+          color = if (on) settingsColours.accent else Color.Transparent,
           shape = RoundedCornerShape(10.dp),
           modifier = Modifier.tvFocusable(RoundedCornerShape(10.dp)) { onSelect(value) },
       ) {

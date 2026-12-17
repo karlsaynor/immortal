@@ -88,7 +88,7 @@ private fun SunriseScreen() {
             .put("chime", chime))
   }
 
-  Box(modifier = Modifier.fillMaxSize().background(Color(0xFF1A1A1A)), contentAlignment = Alignment.TopCenter) {
+  Box(modifier = Modifier.fillMaxSize().background(settingsColours.pageOr(Color(0xFF1A1A1A))), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier.widthIn(max = 620.dp).padding(28.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -106,7 +106,7 @@ private fun SunriseScreen() {
       Stepper("Hour", hour, 0, 23) { hour = it; persist() }
       Stepper("Minute", minute, 0, 59, step = 5) { minute = it; persist() }
 
-      Text("Wake on", color = Color(0xFF9A9A9A), fontSize = 14.sp)
+      Text("Wake on", color = settingsColours.muted, fontSize = 14.sp)
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DAY_LABELS.forEach { (d, label) ->
           val on = d in days
@@ -137,9 +137,9 @@ private fun SunriseScreen() {
               "Next: " + java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault())
                   .format(java.util.Date(next))
           else "Alarm is off.",
-          color = Color(0xFF8AB4F8), fontSize = 15.sp)
+          color = settingsColours.link, fontSize = 15.sp)
 
-      Surface(color = Color(0xFFEF6C00), shape = RoundedCornerShape(14.dp),
+      Surface(color = settingsColours.accentOr(Color(0xFFEF6C00)), shape = RoundedCornerShape(14.dp),
           modifier = Modifier.fillMaxWidth().tvFocusable(RoundedCornerShape(14.dp)) {
             context.startActivity(
                 Intent(context, WakeLightActivity::class.java)

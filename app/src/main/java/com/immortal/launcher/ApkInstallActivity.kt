@@ -151,7 +151,7 @@ private fun InstallPrompt(
               .clickable(interactionSource = noRipple, indication = null) { onCancel() },
   ) {
     Surface(
-        color = Color(0xFF1C1C1E),
+        color = settingsColours.card,
         shape = RoundedCornerShape(28.dp),
         modifier =
             Modifier.padding(24.dp)
@@ -179,7 +179,7 @@ private fun InstallPrompt(
         )
         status?.let {
           Spacer(Modifier.size(12.dp))
-          Text(it, color = Color(0xFF8AB4F8), fontSize = 15.sp, textAlign = TextAlign.Center)
+          Text(it, color = settingsColours.link, fontSize = 15.sp, textAlign = TextAlign.Center)
         }
         Spacer(Modifier.size(22.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -187,7 +187,7 @@ private fun InstallPrompt(
               if (status?.contains("✓") == true || status?.startsWith("Paused") == true)
                   "Close"
               else "Cancel",
-              color = Color(0xFF8AB4F8),
+              color = settingsColours.link,
               fontSize = 18.sp,
               modifier = Modifier.clickable { onCancel() }.padding(12.dp),
           )
@@ -195,7 +195,7 @@ private fun InstallPrompt(
             Spacer(Modifier.size(8.dp))
             Text(
                 "Install",
-                color = Color(0xFF8AB4F8),
+                color = settingsColours.link,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { onInstall { s -> status = s } }.padding(12.dp),

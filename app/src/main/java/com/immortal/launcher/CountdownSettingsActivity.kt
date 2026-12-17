@@ -77,7 +77,7 @@ private fun CountdownSettingsScreen() {
     Column(
         modifier =
             Modifier.fillMaxSize()
-                .background(Color(0xFF111111))
+                .background(settingsColours.pageOr(Color(0xFF111111)))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -86,7 +86,7 @@ private fun CountdownSettingsScreen() {
       Text("Countdowns", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
       Text(
           "Pin a chip on the home screen counting down to a birthday, trip, or holiday.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 15.sp,
           textAlign = TextAlign.Center,
       )
@@ -110,7 +110,7 @@ private fun CountdownSettingsScreen() {
                   Text(
                       "${String.format("%02d.%02d", e.day, e.month)}" +
                           (if (e.year > 0) ".${e.year}" else " · yearly") + " — ${e.phrase()}",
-                      color = Color(0xFF9A9A9A),
+                      color = settingsColours.muted,
                       fontSize = 13.sp,
                   )
                 }

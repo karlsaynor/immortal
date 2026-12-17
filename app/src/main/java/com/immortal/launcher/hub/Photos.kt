@@ -9,27 +9,69 @@ package com.immortal.launcher.hub
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.ui.graphics.toArgb
+import java.io.File
+import java.util.UUID
+
+/** One of them, for putting back. [picture] is missing for those hidden before pictures were kept. */
+data class HiddenPhoto(val look: String, val picture: Bitmap?)
 
 /**
  * The photos not to be shown again. A photo is known by its looks rather than its address, as a shared
  * album's addresses change every few hours.
  */
 class HiddenPhotos(context: Context) {
+  private val folder = File(context.filesDir, "hidden_photos")
   private val saved = context.getSharedPreferences("hub_photos", Context.MODE_PRIVATE)
 
   @Volatile private var looks: Set<String> = saved.getStringSet(KEY, null)?.toSet().orEmpty()
 
   fun has(photo: Bitmap): Boolean = looks.isNotEmpty() && look(photo).let { l -> looks.any { near(it, l) } }
 
-  fun add(photos: List<Bitmap>) = keep(looks + photos.map(::look))
+  fun add(photos: List<Bitmap>) {
+    photos.forEach { keepPicture(look(it), it) }
+    keep(looks + photos.map(::look))
+  }
 
   fun remove(photos: List<Bitmap>) {
     val back = photos.map(::look)
     keep(looks.filterNot { l -> back.any { near(it, l) } }.toSet())
+  }
+
+  val count
+    get() = looks.size
+
+  /** Every hidden photo, with a small picture of it where there is one. Reads files. */
+  fun all(): List<HiddenPhoto> {
+    val wanted = looks.associateWith(::pictureOf)
+    folder.listFiles()?.filter { it !in wanted.values }?.forEach { it.delete() }
+    return wanted.map { (look, file) ->
+      HiddenPhoto(look, runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull())
+    }
+  }
+
+  fun set(photo: HiddenPhoto, hidden: Boolean) =
+      keep(if (hidden) looks + photo.look else looks - photo.look)
+
+  private fun pictureOf(look: String) =
+      File(folder, "${UUID.nameUUIDFromBytes(look.toByteArray())}.jpg")
+
+  private fun keepPicture(look: String, photo: Bitmap) {
+    runCatching {
+      folder.mkdirs()
+      val scale = minOf(1f, 400f / maxOf(photo.width, photo.height))
+      val small =
+          Bitmap.createScaledBitmap(
+              photo,
+              (photo.width * scale).toInt().coerceAtLeast(1),
+              (photo.height * scale).toInt().coerceAtLeast(1),
+              true)
+      pictureOf(look).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    }
   }
 
   private fun keep(now: Set<String>) {

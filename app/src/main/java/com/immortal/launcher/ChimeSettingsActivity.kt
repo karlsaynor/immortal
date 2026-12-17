@@ -62,7 +62,7 @@ private fun ChimeSettingsScreen() {
     Column(
         modifier =
             Modifier.fillMaxSize()
-                .background(Color(0xFF111111))
+                .background(settingsColours.pageOr(Color(0xFF111111)))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -71,7 +71,7 @@ private fun ChimeSettingsScreen() {
       Text("Sounds", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
       Text(
           "Gentle ambient cues. All off by default; nothing plays during quiet hours.",
-          color = Color(0xFF9A9A9A),
+          color = settingsColours.muted,
           fontSize = 15.sp,
           textAlign = TextAlign.Center,
       )

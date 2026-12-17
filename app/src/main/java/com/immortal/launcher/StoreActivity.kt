@@ -253,7 +253,7 @@ private fun BrowseScreen(
       )
       Text(
           "📁  Have an APK file? Install it →",
-          color = Color(0xFF8AB4F8),
+          color = settingsColours.link,
           fontSize = 15.sp,
           modifier =
               Modifier.padding(top = 10.dp).tvFocusable(RoundedCornerShape(8.dp)) {
@@ -495,7 +495,7 @@ private fun AppDetailScreen(
     Spacer(Modifier.height(56.dp))
     Text(
         "←  App Store",
-        color = Color(0xFF8AB4F8),
+        color = settingsColours.link,
         fontSize = 16.sp,
         modifier =
             Modifier.focusRequester(backFocus).tvFocusable(RoundedCornerShape(8.dp)) { onBack() },
@@ -506,12 +506,12 @@ private fun AppDetailScreen(
       AppIcon(app, 96.dp)
       Column(modifier = Modifier.padding(start = 22.dp)) {
         Text(app.name, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        app.author?.let { Text(it, fontSize = 15.sp, color = Color(0xFF9A9A9A)) }
+        app.author?.let { Text(it, fontSize = 15.sp, color = settingsColours.muted) }
         Row(
             modifier = Modifier.padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Chip(if (app.source == "fdroid") "F-Droid" else "Direct download", Color(0xFF2E6BE6))
+          Chip(if (app.source == "fdroid") "F-Droid" else "Direct download", settingsColours.accent)
           if (!compatible) Chip(StoreCatalog.incompatibleLabel(app.minSdk ?: 0), Color(0xFFB9552E))
           if (app.devices.size == 1)
               Chip(
@@ -558,7 +558,7 @@ private fun AppDetailScreen(
     app.homepage?.let { url ->
       Text(
           "Website  ·  $url",
-          color = Color(0xFF8AB4F8),
+          color = settingsColours.link,
           fontSize = 14.sp,
           modifier =
               Modifier.padding(vertical = 6.dp).tvFocusable(RoundedCornerShape(8.dp)) {

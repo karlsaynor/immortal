@@ -83,6 +83,25 @@ val HubDark =
         offlineLine = Color(0xFFC97F68),
         warning = Color(0xFFE3B65C))
 
+/** For a dark bedroom: only the time, and no brighter than it has to be. */
+val HubNight =
+    HubColours(
+        surface = Color.Black,
+        surfaceRaised = Color(0xFF0B0C0C),
+        ink = Color(0xFF7C8284),
+        inkMuted = Color(0xFF767B7D),
+        line = Color(0xFF1A1D1E),
+        control = Color(0xFF111313),
+        face = Color(0xFF111313),
+        outline = Color(0xFF656B6D),
+        accent = Color(0xFF0F473C),
+        onAccent = Color(0xFFA9BAB5),
+        accentText = Color(0xFF5FA090),
+        track = Color(0xFF1C2021),
+        offline = Color(0xFF7C8284),
+        offlineLine = Color(0xFF656B6D),
+        warning = Color(0xFF7C8284))
+
 internal val LocalHubColours = compositionLocalOf { HubLight }
 
 @OptIn(ExperimentalTextApi::class)
@@ -111,6 +130,9 @@ enum class HubIcon(val path: String, val highlight: String = "") {
   Offline(
       "M3 3l18 18M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 4-2.4M19 12.5a10 10 0 0 0-5.5-2.8M12 19.5h.01"),
   Plus("M12 5v14M5 12h14"),
+  Minus("M5 12h14"),
+  Frame("M3.500 4h17v16h-17zM7.500 8h9v8h-9z"),
+  Timer("M12 7a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 10.500V14l2.500 1.500M9.500 3h5M12 3v4"),
   Sliders("M4 7h8M18 7h2M12 7a3 3 0 1 0 6 0 3 3 0 0 0-6 0M4 17h2M12 17h8M6 17a3 3 0 1 0 6 0 3 3 0 0 0-6 0"),
   Photo("M4 5h16v14H4zM4 16.500l5-5 4 4 2.500-2.500 4.500 4.500M15.500 9h.01"),
   Pin("M12 21s7-6 7-11.500a7 7 0 0 0-14 0C5 15 12 21 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z"),
