@@ -8,10 +8,12 @@
 package com.immortal.launcher.hub
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -86,12 +89,16 @@ data class HubState(
     val player: PlayerView? = null,
     /** Null until the devices file has been looked for. */
     val devices: List<HubDevice>? = emptyList(),
+    /** How the whole house stands, on the button that opens it. Null with nothing to open. */
+    val house: String? = null,
 )
 
 data class HubActions(
     val onCall: () -> Unit = {},
     val onApps: () -> Unit = {},
     val onDevice: (HubDevice) -> Unit = {},
+    val onDeviceHeld: (HubDevice) -> Unit = {},
+    val onHouse: () -> Unit = {},
     val onPlayPause: () -> Unit = {},
     val onPrevious: () -> Unit = {},
     val onNext: () -> Unit = {},
@@ -137,12 +144,15 @@ private fun Landscape(state: HubState, actions: HubActions) {
             }
           }
         }
-        Devices(state.devices, actions, columns = 6, face = 132.dp, glyph = 63.dp)
+        Devices(state.devices, actions, rows = 1, columns = 6, margin = 56.dp, face = 132.dp, glyph = 63.dp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Pill("Call", HubIcon.Phone, actions.onCall)
-            Pill("Apps", HubIcon.Apps, actions.onApps)
+            Pill("Call", HubIcon.Phone, onPress = actions.onCall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              state.house?.let { Pill(it, HubIcon.Home, "All devices, $it", onPress = actions.onHouse) }
+              Pill("Apps", HubIcon.Apps, onPress = actions.onApps)
+            }
           }
         }
       }
@@ -176,11 +186,12 @@ private fun Portrait(state: HubState, actions: HubActions) {
                   }
             }
         state.player?.let { Player(it, actions, artSize = 132.dp, row = true) }
-        Devices(state.devices, actions, columns = 3, face = 114.dp, glyph = 54.dp)
+        Devices(state.devices, actions, rows = 2, columns = 3, margin = 52.dp, face = 114.dp, glyph = 54.dp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Shortcut("Call", HubIcon.Phone, actions.onCall)
+            state.house?.let { Shortcut("Devices", HubIcon.Home, actions.onHouse) }
             Shortcut("Apps", HubIcon.Apps, actions.onApps)
           }
         }
@@ -190,7 +201,7 @@ private fun Portrait(state: HubState, actions: HubActions) {
 // --- pieces ------------------------------------------------------------------
 
 @Composable
-private fun Label(
+internal fun Label(
     text: String,
     size: Int,
     lineHeight: Float,
@@ -240,9 +251,11 @@ private fun Modifier.fitWidth(): Modifier = layout { measurable, constraints ->
 }
 
 /** Tappable, dimming while pressed, with a ring when reached by remote or keyboard. */
-private fun Modifier.press(
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.press(
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp),
     role: Role = Role.Button,
+    onHold: (() -> Unit)? = null,
     onPress: () -> Unit,
 ): Modifier = composed {
   val source = remember { MutableInteractionSource() }
@@ -251,7 +264,13 @@ private fun Modifier.press(
   val ring = if (focused) LocalHubColours.current.accentText else Color.Transparent
   alpha(if (pressed) 0.75f else 1f)
       .border(4.dp, ring, shape)
-      .clickable(source, indication = null, role = role, onClick = onPress)
+      .combinedClickable(
+          source,
+          indication = null,
+          role = role,
+          onLongClickLabel = onHold?.let { "More" },
+          onLongClick = onHold,
+          onClick = onPress)
 }
 
 private fun HubWeather.spoken() =
@@ -383,7 +402,9 @@ private fun Skip(label: String, icon: HubIcon, onPress: () -> Unit) {
 private fun Devices(
     devices: List<HubDevice>?,
     actions: HubActions,
+    rows: Int,
     columns: Int,
+    margin: Dp,
     face: Dp,
     glyph: Dp,
 ) {
@@ -402,23 +423,64 @@ private fun Devices(
     }
     return
   }
-  Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-    devices.take(6).chunked(columns).forEach { row ->
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        row.forEach { Dial(it, face, glyph, Modifier.weight(1f)) { actions.onDevice(it) } }
-        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+  if (devices.size <= rows * columns) {
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+      devices.chunked(columns).forEach { row ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+          row.forEach { d ->
+            Dial(d, face, glyph, Modifier.weight(1f), onHold = { actions.onDeviceHeld(d) }) {
+              actions.onDevice(d)
+            }
+          }
+          repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
       }
     }
+    return
+  }
+  // More than fit: a strip that runs off both edges of the screen, with half of the next one showing
+  // so that it plainly scrolls.
+  BoxWithConstraints(Modifier.bleed(margin)) {
+    val each = (maxWidth - margin) / (columns + 0.5f) - 6.dp
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = margin),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          devices.chunked(rows).forEach { column ->
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+              column.forEach { d ->
+                Dial(d, face, glyph, Modifier.width(each), onHold = { actions.onDeviceHeld(d) }) {
+                  actions.onDevice(d)
+                }
+              }
+            }
+          }
+        }
   }
 }
 
+/** Lets content run into the screen's margins on both sides. */
+internal fun Modifier.bleed(margin: Dp): Modifier = layout { measurable, constraints ->
+  val extra = margin.roundToPx()
+  val width = constraints.maxWidth + 2 * extra
+  val content = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+  layout(constraints.maxWidth, content.height) { content.place(-extra, 0) }
+}
+
 @Composable
-private fun Dial(d: HubDevice, face: Dp, glyph: Dp, modifier: Modifier, onPress: () -> Unit) {
+internal fun Dial(
+    d: HubDevice,
+    face: Dp,
+    glyph: Dp,
+    modifier: Modifier,
+    gap: Dp = 12.dp,
+    onHold: () -> Unit,
+    onPress: () -> Unit,
+) {
   val c = LocalHubColours.current
   val on = d.state == DeviceState.ON
   val offline = d.state == DeviceState.OFFLINE
   Column(
-      modifier.press(role = Role.Switch, onPress = onPress).semantics(mergeDescendants = true) {
+      modifier.press(role = Role.Switch, onHold = onHold, onPress = onPress).semantics(mergeDescendants = true) {
         stateDescription = d.label
       },
       horizontalAlignment = Alignment.CenterHorizontally) {
@@ -444,7 +506,7 @@ private fun Dial(d: HubDevice, face: Dp, glyph: Dp, modifier: Modifier, onPress:
                   1.4f,
                   if (on) c.onAccent else if (offline) c.offline else c.ink)
             }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(gap))
         Label(d.name, 26, 1.2f, FontWeight.Medium, clip = true)
         Label(
             d.label,
@@ -456,23 +518,40 @@ private fun Dial(d: HubDevice, face: Dp, glyph: Dp, modifier: Modifier, onPress:
 }
 
 @Composable
-private fun Line() {
+internal fun Line() {
   Box(Modifier.fillMaxWidth().height(2.dp).background(LocalHubColours.current.line))
 }
 
+internal enum class PillStyle {
+  Outline,
+  Primary,
+  Plain,
+}
+
 @Composable
-internal fun Pill(text: String, icon: HubIcon, onPress: () -> Unit) {
+internal fun Pill(
+    text: String,
+    icon: HubIcon?,
+    spoken: String = text,
+    style: PillStyle = PillStyle.Outline,
+    modifier: Modifier = Modifier,
+    onPress: () -> Unit,
+) {
   val c = LocalHubColours.current
   val shape = RoundedCornerShape(42.dp)
+  val ink = if (style == PillStyle.Primary) c.onAccent else c.ink
   Row(
-      Modifier.height(84.dp)
-          .border(2.dp, c.outline, shape)
+      modifier
+          .height(84.dp)
+          .border(2.dp, if (style == PillStyle.Outline) c.outline else Color.Transparent, shape)
+          .background(if (style == PillStyle.Primary) c.accent else Color.Transparent, shape)
           .press(shape, onPress = onPress)
+          .then(if (spoken == text) Modifier else Modifier.semantics { contentDescription = spoken })
           .padding(horizontal = 28.dp),
       horizontalArrangement = Arrangement.spacedBy(14.dp),
       verticalAlignment = Alignment.CenterVertically) {
-        HubGlyph(icon, 33.dp, 1.6f, c.ink)
-        Label(text, 26, 1.2f, FontWeight.Medium)
+        icon?.let { HubGlyph(it, 33.dp, 1.6f, ink) }
+        Label(text, 26, 1.2f, FontWeight.Medium, ink)
       }
 }
 

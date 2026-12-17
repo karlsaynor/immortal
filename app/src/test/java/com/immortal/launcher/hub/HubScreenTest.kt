@@ -13,6 +13,7 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,7 +23,16 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import com.immortal.launcher.TimerStore
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -64,8 +74,10 @@ class HubScreenTest {
           HubDevice("5", "Coffee", HubIcon.Coffee, DeviceState.OFF),
           HubDevice("6", "Fan", HubIcon.Bulb, DeviceState.OFFLINE))
 
-  private fun check(name: String, state: HubState) {
-    compose.setContent { HubScreen(state, HubActions()) }
+  private fun check(name: String, state: HubState) = check(name) { HubScreen(state, HubActions()) }
+
+  private fun check(name: String, content: @Composable () -> Unit) {
+    compose.setContent { content() }
     compose.waitForIdle()
     val view = compose.activity.window.decorView.findViewById<View>(android.R.id.content)
     val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -75,6 +87,11 @@ class HubScreenTest {
     }
     val nodes = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true)
     nodes.fetchSemanticsNodes().forEach { n ->
+      if (SemanticsActions.OnClick in n.config) {
+        assertTrue("$name: ${n.config} is too small", n.size.width >= 72 && n.size.height >= 72)
+      }
+      // What scrolls may be off the screen.
+      if (generateSequence(n) { it.parent }.any { SemanticsActions.ScrollBy in it.config }) return@forEach
       val at = n.positionInRoot
       // Through any shrinking, which the node's own size does not include.
       val end =
@@ -86,9 +103,6 @@ class HubScreenTest {
       assertTrue(
           "$name: ${n.config} runs off the end",
           at.y + blank >= 0 && end.y - blank <= view.height)
-      if (SemanticsActions.OnClick in n.config) {
-        assertTrue("$name: ${n.config} is too small", n.size.width >= 72 && n.size.height >= 72)
-      }
     }
   }
 
@@ -190,5 +204,151 @@ class HubScreenTest {
     compose.onNodeWithContentDescription("Previous track").performClick()
     compose.onNodeWithContentDescription("Next track").performClick()
     assertEquals(listOf("call", "apps", "pause", "previous", "next"), pressed)
+  }
+
+  // --- more devices than fit, and the House screen ---------------------------------
+
+  /** A whole house, with names as long as real ones. */
+  private val house =
+      listOf(
+              Triple("Owl lamp", "Nanny’s room", DeviceState.OFF),
+              Triple("Electric blanket", "Back bedroom", DeviceState.OFF),
+              Triple("Bird corner", "Living Room", DeviceState.ON),
+              Triple("Piano", "Living Room", DeviceState.OFFLINE),
+              Triple("Bedside owl", "Back bedroom", DeviceState.OFF),
+              Triple("Sewing lights", "Sewing room", DeviceState.ON),
+              Triple("Outside lights", "Front bedroom", DeviceState.ON),
+              Triple("Office lamps", "Office", DeviceState.UNKNOWN),
+              Triple("A3 printer", "Sewing room", DeviceState.ON),
+              Triple("Table lamp", "Living Room", DeviceState.ON),
+              Triple("Christmas tree", "Living Room", DeviceState.OFFLINE))
+          .mapIndexed { i, (name, room, state) ->
+            val bulb = name == "Table lamp"
+            HubDevice(
+                "$i", name, if (bulb) HubIcon.Lamp else HubIcon.Plug, state, if (bulb) 17 else null,
+                fullName = if (name == "Christmas tree") "Christmas tree & Silver lamp" else name,
+                room = room, canDim = bulb, canColour = bulb,
+                colour = if (bulb) HubColour.Warm else null, staysOn = name == "A3 printer")
+          }
+
+  private fun house(
+      name: String,
+      view: HouseView = HouseView(),
+      state: HouseState = HouseState(true, house, sync = SyncState.Ready),
+  ) = check(name) { HouseScreen(state, HouseActions(), view) }
+
+  @Test
+  fun landscape_moreDevicesThanFit() =
+      check("landscape-scrolls", HubState(clock, false, rain, null, house, "5 on"))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_moreDevicesThanFit() =
+      check("portrait-scrolls", HubState(clock, true, rain, player, house, "5 on"))
+
+  @Test
+  fun theLastDevice_canBeScrolledToAndPressed_andHoldingAsksForMore() {
+    val done = mutableListOf<String>()
+    compose.setContent {
+      HubScreen(
+          HubState(clock, true, rain, null, house, "5 on"),
+          HubActions(
+              onDevice = { done += it.name },
+              onDeviceHeld = { done += "held ${it.name}" },
+              onHouse = { done += "house" }))
+    }
+    compose.onNodeWithText("Christmas tree").performScrollTo().performClick()
+    compose.onNodeWithText("Table lamp").performTouchInput { longClick() }
+    compose.onNodeWithText("5 on").performClick()
+    assertEquals(listOf("Christmas tree", "held Table lamp", "house"), done)
+  }
+
+  @Test fun house_landscape() = house("house-landscape")
+
+  @Test fun house_dark() = house("house-dark", state = HouseState(false, house, sync = SyncState.Done(2)))
+
+  @Test fun house_oneRoom() = house("house-one-room", HouseView("Living Room"))
+
+  @Test fun house_detail() = house("house-detail", HouseView(device = "9"))
+
+  @Test
+  fun house_detailDark() =
+      house("house-detail-dark", HouseView(device = "9"), HouseState(false, house))
+
+  @Test fun house_detailOffline() = house("house-detail-offline", HouseView(device = "10"))
+
+  @Test fun house_allOff() = house("house-all-off", HouseView(confirming = true))
+
+  @Test
+  fun house_firstTime() = house("house-first-time", state = HouseState(true, house, firstTime = true))
+
+  @Test fun house_loading() = house("house-loading", state = HouseState(true, null))
+
+  @Test fun house_empty() = house("house-empty", state = HouseState(true, emptyList()))
+
+  @Test
+  fun house_noNetwork() = house("house-no-network", state = HouseState(false, house, network = false))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun house_portrait() =
+      house("house-portrait", state = HouseState(true, house, sync = SyncState.Failed))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun house_portraitDetail() =
+      house("house-portrait-detail", HouseView(device = "9"), HouseState(false, house))
+
+  @Test
+  fun house_controlsWork() {
+    val done = mutableListOf<String>()
+    val view = HouseView()
+    compose.setContent {
+      HouseScreen(
+          HouseState(true, house, sync = SyncState.Ready),
+          HouseActions(
+              onBack = { done += "back" },
+              onDevice = { done += it.name },
+              onLevel = { _, level -> done += "$level" },
+              onColour = { _, colour -> done += colour.label },
+              onHome = { _, yes -> done += "home $yes" },
+              onStaysOn = { _, yes -> done += "stays $yes" },
+              onAllOff = { off -> done += "off ${off.joinToString { it.name }}" },
+              onSync = { done += "sync" }),
+          view)
+    }
+    fun took(): List<String> = done.toList().also { done.clear() }
+    compose.onNodeWithText("Bird corner").performClick()
+    compose.onNodeWithText("Sync with Tuya").performScrollTo().performClick()
+    compose.onNodeWithContentDescription("Turn everything off").performClick()
+    compose.onNodeWithText("4 devices will turn off. A3 printer stays on.").assertIsDisplayed()
+    compose.onNodeWithText("Not now").performClick()
+    assertEquals(listOf("Bird corner", "sync"), took())
+    compose.onNodeWithContentDescription("Turn everything off").performClick()
+    compose.onNode(hasText("All off") and !hasContentDescription("Turn", substring = true)).performClick()
+    assertEquals(listOf("off Bird corner, Sewing lights, Outside lights, Table lamp"), took())
+
+    compose.onNodeWithContentDescription("Turn off everything in Living Room").performScrollTo().performClick()
+    assertEquals(listOf("off Bird corner, Table lamp"), took())
+    compose.onNode(hasText("Office") and isSelectable()).performClick()
+    compose.onNodeWithText("Bird corner").assertDoesNotExist()
+    compose.onNode(hasText("All") and isSelectable()).performClick()
+
+    compose.onNodeWithText("Table lamp").performScrollTo().performTouchInput { longClick() }
+    compose.onNodeWithText("Blue").performClick()
+    compose.onNodeWithText("Show on Home").performClick()
+    compose.onNodeWithText("Turn off with All off").performClick()
+    assertEquals(listOf("Blue", "home false", "stays true"), took())
+    compose.onNodeWithContentDescription("Brightness").performTouchInput { swipeRight(width * 0.3f, width * 1f) }
+    val levels = took().map { it.toInt() }
+    assertEquals(100, levels.last())
+    assertTrue("$levels", levels.size > 3 && levels == levels.sorted())
+    compose.onNodeWithText("Brightness").performTouchInput { click() } // the sheet itself does not close it
+    assertEquals("9", view.device)
+    compose.onRoot().performTouchInput { click(Offset(100f, 400f)) } // but the space beside it does
+    assertEquals(null, view.device)
+    assertEquals(emptyList<String>(), took())
+    compose.onNodeWithContentDescription("Back").performClick()
+    assertEquals(listOf("back"), took())
   }
 }

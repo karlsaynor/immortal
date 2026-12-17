@@ -30,6 +30,7 @@ import com.immortal.launcher.R
 /** The hub design system's colours. */
 data class HubColours(
     val surface: Color,
+    val surfaceRaised: Color,
     val ink: Color,
     val inkMuted: Color,
     val line: Color,
@@ -47,6 +48,7 @@ data class HubColours(
 val HubLight =
     HubColours(
         surface = Color(0xFFF5F1E8),
+        surfaceRaised = Color(0xFFFFFEFA),
         ink = Color(0xFF25221D),
         inkMuted = Color(0xFF5D574C),
         line = Color(0xFFDDD5C5),
@@ -63,6 +65,7 @@ val HubLight =
 val HubDark =
     HubColours(
         surface = Color(0xFF070808),
+        surfaceRaised = Color(0xFF1A1D1F),
         ink = Color(0xFFF0F2F1),
         inkMuted = Color(0xFFA7ADAF),
         line = Color(0xFF2A2F31),
@@ -103,6 +106,13 @@ enum class HubIcon(val path: String, val highlight: String = "") {
   Plug("M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4"),
   Offline(
       "M3 3l18 18M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 4-2.4M19 12.5a10 10 0 0 0-5.5-2.8M12 19.5h.01"),
+  Back("M15 5l-7 7 7 7"),
+  Close("M6 6l12 12M18 6L6 18"),
+  Check("M5 12.5l4.5 4.5L19 7.5"),
+  Power("M12 3v9M6.5 7a8 8 0 1 0 11 0"),
+  Refresh("M20 11a8 8 0 1 0-2.3 6.7M20 5v6h-6"),
+  Brightness(
+      "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"),
   Home("M4 11l8-7 8 7v9H4zM10 20v-6h4v6"),
   Apps("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"),
   Phone(

@@ -4,8 +4,8 @@
   ./push_devices.py ~/path/to/devices.json --home "Office lamps" "Table lamp" "Christmas tree & Silver lamp=Christmas tree"
 
 devices.json is the file `python -m tinytuya wizard` writes (devices.example.json shows the parts
-used). --home picks up to six devices for Home, in order; add =Short name where the full one is too
-long. The file holds each device's local key, so it goes straight to the Portal, which moves it into
+used). --home says which devices come first on Home, in order; the rest follow, and Home scrolls. Add
+=Short name where the full one is too long. What was chosen on the Portal itself is kept. The file holds each device's local key, so it goes straight to the Portal, which moves it into
 Immortal's private storage. Nothing is written on this computer, and keys are never printed.
 
 If tinytuya.json, the wizard's Tuya sign-in, is in the same folder it is sent too. With it the Portal
@@ -59,8 +59,6 @@ def main():
     p.add_argument("--home", nargs="+", default=[], metavar="NAME[=SHORT]")
     p.add_argument("--no-account", action="store_true")
     a = p.parse_args()
-    if len(a.home) > 6:
-        sys.exit("Home has room for six devices")
     adb = shutil.which("adb") or sys.exit("adb is not installed")
     slim = prepare(json.loads(a.devices.read_text()), a.home)
     account = a.devices.with_name("tinytuya.json")
@@ -70,7 +68,7 @@ def main():
         send(adb, "hub-cloud.json", {k: saved[k] for k in ACCOUNT if k in saved})
     send(adb, "hub-devices.json", slim)
     subprocess.run([adb, "shell", "am", "start", "-n", f"{PKG}/.HomeActivity"], check=True, capture_output=True)
-    print(f"Sent {len(slim)} devices, {len(a.home) or min(6, len(slim))} of them on Home" + (", and the Tuya sign-in" if with_account else ""))
+    print(f"Sent {len(slim)} devices, {len(a.home)} of them first on Home" + (", and the Tuya sign-in" if with_account else ""))
 
 
 if __name__ == "__main__":

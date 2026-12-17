@@ -49,7 +49,11 @@ class TuyaProtocolTest {
     for (v in listOf("3.1", "3.3", "3.4", "3.5")) {
       val c = ready(v)
       assertArrayEquals("$v query", hex(v, "query"), c.query())
-      assertArrayEquals("$v control", hex(v, "control"), c.control("1", true))
+      assertArrayEquals("$v control", hex(v, "control"), c.control(mapOf("1" to true)))
+      assertArrayEquals(
+          "$v colour",
+          hex(v, "colour"),
+          c.control(linkedMapOf("1" to true, "2" to "colour", "3" to 140)))
     }
   }
 

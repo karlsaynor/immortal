@@ -175,6 +175,16 @@ data class HubDevice(
     val state: DeviceState,
     val level: Int? = null,
     val changing: Boolean = false,
+    val fullName: String = name,
+    val room: String = "",
+    val canDim: Boolean = false,
+    val canColour: Boolean = false,
+    val colour: HubColour? = null,
+    /** Its place on Home, or 0 to come after those with one. */
+    val home: Int = 0,
+    val hidden: Boolean = false,
+    /** Left alone by "All off". */
+    val staysOn: Boolean = false,
 ) {
   val label: String
     get() =
@@ -185,6 +195,49 @@ data class HubDevice(
           DeviceState.OFF -> if (changing) "Turning off…" else "Off"
           DeviceState.OFFLINE -> if (changing) "Trying…" else "Offline"
         }
+}
+
+/** The colours a light can be given. The whites have a [warmth], 0 being the warmest. */
+enum class HubColour(val label: String, val rgb: Int, val warmth: Int? = null) {
+  Warm("Warm", 0xFFC47A, 0),
+  Soft("Soft", 0xFFE0B5, 40),
+  Daylight("Daylight", 0xF4F7FF, 100),
+  Blue("Blue", 0x5B8DEF),
+  Pink("Pink", 0xE58BB0),
+}
+
+/** How the last sync with the Tuya account that was asked for went. */
+sealed interface SyncState {
+  data object Ready : SyncState
+
+  data object Busy : SyncState
+
+  data class Done(val changes: Int) : SyncState
+
+  data object Failed : SyncState
+}
+
+/** Home's devices: those given a place in that order, then the rest. */
+internal fun onHome(devices: List<HubDevice>): List<HubDevice> =
+    devices.filter { !it.hidden }.sortedBy { if (it.home > 0) it.home else Int.MAX_VALUE }
+
+/** What "All off" would switch off. */
+internal fun turnsOff(devices: List<HubDevice>): List<HubDevice> =
+    devices.filter { it.state == DeviceState.ON && !it.staysOn }
+
+internal class HubRoom(val name: String, val devices: List<HubDevice>)
+
+/** Rooms by name, with anything not in one at the end. */
+internal fun roomsOf(devices: List<HubDevice>): List<HubRoom> =
+    devices
+        .groupBy { it.room }
+        .toSortedMap(compareBy<String> { it.isEmpty() }.thenBy(String.CASE_INSENSITIVE_ORDER) { it })
+        .map { (room, list) -> HubRoom(room.ifEmpty { "Other" }, list) }
+
+/** "3 on, 1 offline". */
+internal fun houseSummary(devices: List<HubDevice>): String {
+  val offline = devices.count { it.state == DeviceState.OFFLINE }
+  return devicesSummary(devices) + if (offline > 0) ", $offline offline" else ""
 }
 
 internal fun devicesSummary(devices: List<HubDevice>): String =

@@ -98,15 +98,20 @@ internal class TuyaCodec(
                 plain = true)
       }
 
-  fun control(dp: String, value: Boolean): ByteArray =
-      if (hasSession)
-          encode(
-              CONTROL_NEW,
-              """{"protocol":5,"t":${now()},"data":{"dps":{"$dp":$value}}}""".toByteArray())
-      else
-          encode(
-              CONTROL,
-              """{"devId":"$id","uid":"$id","t":"${now()}","dps":{"$dp":$value}}""".toByteArray())
+  /** Sets several things at once. Values are booleans, whole numbers or text. */
+  fun control(values: Map<String, Any>): ByteArray {
+    val dps =
+        values.entries.joinToString(",", "{", "}") { (dp, v) ->
+          "\"$dp\":" + if (v is String) JSONObject.quote(v) else v
+        }
+    return if (hasSession)
+        encode(
+            CONTROL_NEW, """{"protocol":5,"t":${now()},"data":{"dps":$dps}}""".toByteArray())
+    else
+        encode(
+            CONTROL,
+            """{"devId":"$id","uid":"$id","t":"${now()}","dps":$dps}""".toByteArray())
+  }
 
   fun isQueryReply(m: TuyaMessage): Boolean =
       m.command == if (hasSession) QUERY_NEW else if (namedQuery) CONTROL_NEW else QUERY

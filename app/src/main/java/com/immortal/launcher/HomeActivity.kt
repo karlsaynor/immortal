@@ -191,11 +191,13 @@ private const val HOME_APP_WIDGET_HOST_ID = 0x4611
 class HomeActivity : ComponentActivity() {
   /** Whether the app grid is open over the hub's home screen. */
   private val showApps = mutableStateOf(false)
+  private val house = mutableStateOf<com.immortal.launcher.hub.HouseView?>(null)
 
   // Pressing Home always lands on the hub, never on a grid left open.
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     showApps.value = false
+    house.value = null
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -209,7 +211,7 @@ class HomeActivity : ComponentActivity() {
     }
     setContent {
       SampleAppTheme(darkTheme = true) {
-        HubHome(showApps, onCall = { launchStockHome() }) {
+        HubHome(showApps, house, onCall = { launchStockHome() }) {
         LauncherScreen(
             onLaunch = { cn ->
               runCatching {

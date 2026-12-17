@@ -37,7 +37,8 @@ class TuyaDevicesTest {
 
   private val bulb =
       """"1":{"code":"switch_led"},"2":{"code":"work_mode"},
-         "3":{"code":"bright_value","values":{"min":25,"max":255}},"5":{"code":"colour_data"}"""
+         "3":{"code":"bright_value","values":{"min":25,"max":255}},
+         "4":{"code":"temp_value","values":{"min":0,"max":255}},"5":{"code":"colour_data"}"""
 
   private fun one(json: String) = parseDevices("[$json]").single()
 
@@ -58,19 +59,32 @@ class TuyaDevicesTest {
     assertEquals(HubIcon.Lamp, one(entry("Office lamps")).icon)
     assertEquals(HubIcon.TreeLights, one(entry("Christmas tree & Silver lamp")).icon)
     assertEquals(HubIcon.TreeLights, one(entry("Outside Christmas lights")).icon)
-    assertEquals(HubIcon.Bulb, one(entry("Olivia’s lights")).icon)
+    assertEquals(HubIcon.Bulb, one(entry("Sewing lights")).icon)
     assertEquals(HubIcon.Coffee, one(entry("Plug 4", ""","icon":"coffee"""")).icon)
   }
 
   @Test
-  fun homeShowsTheChosenDevices_inTheirOrder_orElseTheFirstSix() {
-    val all = ('a'..'h').map { it.toString() }
-    val plain = parseDevices(all.joinToString(",", "[", "]") { entry(it) })
-    assertEquals(all.take(6), homeDevices(plain).map { it.name })
-    val chosen =
+  fun homeShowsTheChosenDevicesFirst_thenTheRest_exceptHiddenOnes() {
+    val all =
         parseDevices(
-            "[${entry("a")},${entry("b", ""","home":2""")},${entry("c", ""","home":1""")}]")
-    assertEquals(listOf("c", "b"), homeDevices(chosen).map { it.name })
+            "[${entry("a")},${entry("b", ""","home":2""")},${entry("c", ""","home":1""")}," +
+                "${entry("d", ""","home":3,"hidden":true""")}]")
+    val hub = DeviceHub(all, link, scope) {}
+    assertEquals(listOf("c", "b", "a"), onHome(hub.devices.value).map { it.name })
+  }
+
+  @Test
+  fun choicesMadeOnThePortal_areSaved_andSurviveANewFile() {
+    val json = "[${entry("a", ""","home":3""")},${entry("b")}]"
+    val changed = HubDevices.withChoice(HubDevices.withChoice(json, "id-a", "hidden", true), "id-b", "stays_on", true)
+    val (a, b) = parseDevices(changed)
+    assertEquals(listOf(true, false, 3), listOf(a.hidden, a.staysOn, a.home))
+    assertEquals(listOf(false, true), listOf(b.hidden, b.staysOn))
+    val pushed = parseDevices(HubDevices.withChoicesFrom(changed, "[${entry("b")},${entry("a")},${entry("new")}]"))
+    assertEquals(listOf(false, true, false), pushed.map { it.hidden })
+    assertEquals(listOf(true, false, false), pushed.map { it.staysOn })
+    val back = parseDevices(HubDevices.withChoice(changed, "id-a", "hidden", false))
+    assertEquals(listOf(false, 3), listOf(back[0].hidden, back[0].home))
   }
 
   @Test
@@ -136,11 +150,63 @@ class TuyaDevicesTest {
     assertEquals(null, level("rubbish"))
   }
 
+  private val white = mapOf("1" to true, "2" to "white", "3" to 140, "4" to 0, "5" to "ff00000000ffff")
+
+  @Test
+  fun settingBrightness_turnsItOn_andKeepsToTheBulbsRange() {
+    val d = one(entry("Table lamp", mapping = bulb))
+    assertEquals(mapOf("1" to true, "3" to 255), d.values(Change(level = 100), white))
+    assertEquals(mapOf("1" to true, "3" to 27), d.values(Change(level = 1), white))
+    assertEquals(mapOf("1" to true, "3" to 27), d.values(Change(level = 0), white))
+  }
+
+  @Test
+  fun dimmingAColour_dimsTheColour_notTheWhite() {
+    val d = one(entry("Table lamp", mapping = bulb))
+    val blue = white + ("2" to "colour") + ("5" to "0000ff00f0ffff")
+    assertEquals(mapOf("1" to true, "5" to "00008000f0ff80"), d.values(Change(level = 50), blue))
+    val newer = white + ("2" to "colour") + ("5" to "00f003e803e8")
+    assertEquals(mapOf("1" to true, "5" to "00f003e801f4"), d.values(Change(level = 50), newer))
+  }
+
+  @Test
+  fun colours_useTheBulbsRealWhites_andKeepTheBrightness() {
+    val d = one(entry("Table lamp", mapping = bulb))
+    assertEquals(
+        mapOf("1" to true, "2" to "white", "4" to 255, "3" to 140),
+        d.values(Change(colour = HubColour.Daylight), white))
+    val blue = d.values(Change(colour = HubColour.Blue), white)
+    assertEquals(listOf(true, "colour"), listOf(blue["1"], blue["2"]))
+    assertEquals(Reading(true, 50, HubColour.Blue), d.reading(white + blue))
+  }
+
+  @Test
+  fun everyColour_isRecognisedWhenReadBack_atAnyBrightness() {
+    val noWhites = bulb.replace("temp_value", "other")
+    for (mapping in listOf(bulb, noWhites, noWhites.replace("colour_data", "colour_data_v2"))) {
+      val d = one(entry("Table lamp", mapping = mapping))
+      for (c in HubColour.entries) for (level in listOf(5, 50, 100)) {
+        val after = white + d.values(Change(level = level, colour = c), white)
+        assertEquals("$c at $level", c, d.reading(after).colour)
+        assertEquals("$c at $level", level, d.reading(after).level)
+      }
+    }
+  }
+
+  @Test
+  fun aPlug_cannotBeDimmedOrColoured() {
+    val d = one(entry("Piano"))
+    assertEquals(mapOf("1" to true), d.values(Change(level = 50, colour = HubColour.Pink), mapOf("1" to false)))
+    val shown = DeviceHub(listOf(d), link, scope) {}.devices.value.single()
+    assertEquals(listOf(false, false), listOf(shown.canDim, shown.canColour))
+  }
+
   @Test
   fun home_usesTheShortName_whenThereIsOne() {
     val d = one(entry("Christmas tree & Silver lamp", ""","short_name":"Christmas tree""""))
     val hub = DeviceHub(listOf(d), link, scope) {}
     assertEquals("Christmas tree", hub.devices.value.single().name)
+    assertEquals("Christmas tree & Silver lamp", hub.devices.value.single().fullName)
     assertEquals("a", one(entry("a")).shortName)
   }
 
@@ -154,13 +220,20 @@ class TuyaDevicesTest {
     var slow = 0L
     var found = listOf<Announcement>()
     var searches = 0
+    val sent = mutableListOf<Map<String, Any>>()
+    val bulbs = mutableMapOf<String, Map<String, Any>>()
 
-    override fun exchange(device: TuyaDevice, power: Boolean?): Map<String, Any> {
-      synchronized(asked) { asked += "${device.name} $power" }
+    override fun exchange(device: TuyaDevice, values: Map<String, Any>): Map<String, Any> {
+      val power = values["1"] as Boolean?
+      synchronized(asked) {
+        asked += "${device.name} $power"
+        if (values.isNotEmpty()) sent += values
+      }
       Thread.sleep(slow)
       if (device.key in oldKeys) throw NotUnderstood(IOException("wrong key?"))
       if (device.name in down && device.ip == "10.0.0.1") throw IOException("no answer")
       power?.let { on[device.name] = it }
+      bulbs[device.name]?.let { now -> return (now + values).also { bulbs[device.name] = it } }
       return mapOf("1" to (on[device.name] ?: false))
     }
 
@@ -251,9 +324,9 @@ class TuyaDevicesTest {
   fun anUnreachableDevice_neverHoldsUpTheOthers() {
     val stuck =
         object : TuyaLink by link {
-          override fun exchange(device: TuyaDevice, power: Boolean?): Map<String, Any> {
+          override fun exchange(device: TuyaDevice, values: Map<String, Any>): Map<String, Any> {
             if (device.name == "a") Thread.sleep(3000)
-            return link.exchange(device, power)
+            return link.exchange(device, values)
           }
         }
     val hub = DeviceHub(listOf(one(entry("a")), one(entry("b"))), stuck, scope, onMoved = {})
@@ -274,6 +347,85 @@ class TuyaDevicesTest {
     eventually { hub.label("a") == "Off" }
     assertEquals(listOf("10.0.0.9", "10.0.0.1"), saved.map { it.ip })
     assertEquals("3.4", saved[0].version)
+  }
+
+  private fun bulbHub() =
+      DeviceHub(listOf(one(entry("a", mapping = bulb))), link, scope, onMoved = {}).also {
+        link.bulbs["a"] = white
+        runBlocking { it.check("a") }
+        link.sent.clear()
+      }
+
+  @Test
+  fun slidingBrightness_showsAtOnce_andOnlySendsWhatTheBulbCanKeepUpWith() {
+    val hub = bulbHub()
+    link.slow = 100
+    for (level in 10..90) {
+      hub.adjust("a", level = level)
+      assertEquals("On, $level%", hub.label("a"))
+      Thread.sleep(2)
+    }
+    Thread.sleep(50)
+    assertEquals("On, 90%", hub.label("a")) // an answer to an earlier step does not pull it back
+    eventually { link.bulbs["a"]!!["3"] == 232 }
+    assertTrue("${link.sent.size} messages", link.sent.size in 2..6)
+    Thread.sleep(150)
+    assertEquals("On, 90%", hub.label("a"))
+  }
+
+  @Test
+  fun choosingAColour_keepsTheBrightnessJustSet() {
+    val hub = bulbHub()
+    link.slow = 50
+    hub.adjust("a", level = 30)
+    hub.adjust("a", colour = HubColour.Pink)
+    eventually { link.bulbs["a"]!!["2"] == "colour" }
+    Thread.sleep(150)
+    val now = hub.devices.value.single()
+    assertEquals(listOf(30, HubColour.Pink), listOf(now.level, now.colour))
+  }
+
+  @Test
+  fun switchingOff_straightAfterDimming_isNotLost() {
+    val hub = bulbHub()
+    link.slow = 100
+    hub.adjust("a", level = 30)
+    hub.press("a")
+    eventually { hub.label("a") == "Off" }
+    assertEquals(false, link.bulbs["a"]!!["1"])
+  }
+
+  @Test
+  fun somethingOffline_isNotAdjusted() {
+    val hub = hub("a")
+    hub.adjust("a", level = 30) // not heard from yet
+    assertEquals("Checking…", hub.label("a"))
+    assertTrue(link.asked.isEmpty())
+  }
+
+  @Test
+  fun allOff_leavesOffOnesAndStayOnOnesAlone_andDoesNotWaitForTheOffline() {
+    val list = listOf(entry("a"), entry("b"), entry("c", ""","stays_on":true"""), entry("d")).map(::one)
+    link.on += mapOf("a" to true, "c" to true, "d" to true)
+    val hub = DeviceHub(list, link, scope, onMoved = {})
+    runBlocking { listOf("a", "b", "c", "d").forEach { hub.check(it) } }
+    assertEquals(listOf("a", "d"), turnsOff(hub.devices.value).map { it.name })
+    link.down += "d"
+    link.asked.clear()
+    hub.allOff(turnsOff(hub.devices.value))
+    eventually { hub.label("a") == "Off" && hub.label("d") == "Offline" }
+    assertEquals("On", hub.label("c"))
+    assertEquals(0, link.asked.count { it.startsWith("b") || it.startsWith("c") })
+  }
+
+  @Test
+  fun choices_showAtOnce_andAreHandedOver() {
+    val saved = mutableListOf<String>()
+    val hub = DeviceHub(listOf(one(entry("a"))), link, scope, onChoice = { id, what, yes -> saved += "$id $what $yes" }) {}
+    hub.showOnHome("id-a", false)
+    hub.staysOn("id-a", true)
+    assertEquals(listOf(true, true), hub.devices.value.single().let { listOf(it.hidden, it.staysOn) })
+    eventually { saved.toSet() == setOf("id-a hidden true", "id-a stays_on true") }
   }
 
   @Test
@@ -347,6 +499,26 @@ class TuyaDevicesTest {
     assertEquals(1, hub.devices.value.size)
   }
 
+  @Test
+  fun syncingByHand_saysWhatHappened() {
+    val before = listOf(one(entry("a")), one(entry("b")))
+    var fresh: () -> List<TuyaDevice> = { before }
+    val hub = syncedHub { fresh() }
+    fun sync(): SyncState {
+      hub.syncNow()
+      assertEquals(SyncState.Busy, hub.sync.value)
+      eventually { hub.sync.value != SyncState.Busy }
+      return hub.sync.value!!
+    }
+    assertEquals(SyncState.Done(0), sync())
+    fresh = { listOf(before[0].copy(room = "Hall"), before[1].copy(key = newKey)) }
+    assertEquals(SyncState.Done(2), sync())
+    assertEquals("Hall", hub.devices.value[0].room)
+    fresh = { throw IOException("expired") }
+    assertEquals(SyncState.Failed, sync())
+    assertEquals(null, hub("a").sync.value) // without an account there is nothing to offer
+  }
+
   // --- over a real socket -------------------------------------------------------
 
   private val vectors =
@@ -378,7 +550,7 @@ class TuyaDevicesTest {
   @Test
   fun overTheNetwork_switchesThenReadsBack_pastAnyUpdates() =
       device(listOf("ack", "push"), listOf("reply")) { lan, d ->
-        assertEquals(true, lan.exchange(d, true)["1"])
+        assertEquals(true, lan.exchange(d, mapOf("1" to true))["1"])
       }
 
   @Test
@@ -395,7 +567,7 @@ class TuyaDevicesTest {
       }
       val d = one(entry("a")).copy(ip = "127.0.0.1", key = newKey)
       assertThrows(NotUnderstood::class.java) {
-        LanLink(server.localPort, patienceMs = 500).exchange(d, null)
+        LanLink(server.localPort, patienceMs = 500).exchange(d, emptyMap())
       }
     }
   }
@@ -405,7 +577,7 @@ class TuyaDevicesTest {
     val port = ServerSocket(0).use { it.localPort }
     val began = System.currentTimeMillis()
     assertThrows(IOException::class.java) {
-      LanLink(port, patienceMs = 500).exchange(one(entry("a")).copy(ip = "127.0.0.1"), null)
+      LanLink(port, patienceMs = 500).exchange(one(entry("a")).copy(ip = "127.0.0.1"), emptyMap())
     }
     assertTrue(System.currentTimeMillis() - began < 4000)
   }

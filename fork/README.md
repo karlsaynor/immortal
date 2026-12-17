@@ -15,6 +15,9 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   Tuya sign-in if there is one, and the app then brings names, rooms and keys up to date every six
   hours, and at once when a device stops accepting its key (`hub/TuyaCloud.kt`). Switching devices
   never goes through the account.
+- **House** (`hub/HouseScreen.kt`) lists every device by room, with brightness and colour on press and hold,
+  All off, and a button to sync with Tuya at once. Home shows every device not hidden there, those sent
+  with `--home` first, and scrolls. Choices made on the Portal are kept when the list is sent again.
 - **Floating Back and Home** is on by default here; on the `floating-nav-control` branch, meant for
   upstream, it is off.
 - **Signing**: every build uses the key in `~/.immortal-signing/`, which is not in this repo. Without

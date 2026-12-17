@@ -18,6 +18,7 @@ import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,7 +39,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "ImmortalHub"
-private const val HOME_DIALS = 6
 
 // --- the devices file -----------------------------------------------------------
 
@@ -50,8 +51,10 @@ internal data class TuyaDevice(
     val version: String,
     val room: String,
     val icon: HubIcon,
-    /** Where it comes on Home, or 0 when it was not chosen. */
+    /** Where it comes on Home, or 0 to come after those with a place. */
     val home: Int,
+    val hidden: Boolean,
+    val staysOn: Boolean,
     /** What Home calls it, when its full name would not fit. */
     val shortName: String,
     val powerDp: String,
@@ -59,34 +62,138 @@ internal data class TuyaDevice(
     val brightnessRange: IntRange,
     val modeDp: String?,
     val colourDp: String?,
+    val warmthDp: String?,
+    val warmthRange: IntRange,
+    /** Newer bulbs write colours another way. */
+    val newColours: Boolean,
 ) {
+  val canColour = modeDp != null && colourDp != null
+
   /** Never the key: this ends up in logs. */
   override fun toString() = "TuyaDevice($name)"
 
   /** What its raw answer means. Throws when the answer leaves out whether it is on. */
   fun reading(dps: Map<String, Any>): Reading {
     val on = dps[powerDp] as? Boolean ?: throw IOException("No on or off in the answer")
+    val showing = shownColour(dps)
     // A bulb showing a colour is as bright as that colour; its white brightness means nothing.
     val level =
-        if (modeDp != null && dps[modeDp] == "colour") colourLevel(dps[colourDp])
-        else (dps[brightnessDp] as? Int)?.let { raw ->
-          val (lo, hi) = brightnessRange.first to brightnessRange.last
-          if (hi > lo) ((raw - lo) * 100f / (hi - lo)).roundToInt().coerceIn(0, 100) else null
+        if (inColour(dps)) showing?.level else (dps[brightnessDp] as? Int)?.let(brightnessRange::percentAt)
+    val colour =
+        when {
+          !canColour -> null
+          inColour(dps) ->
+              showing?.let { HubColour.entries.firstOrNull { c -> it.looksLike(LightColour.of(c.rgb, 100)) } }
+          else ->
+              (dps[warmthDp] as? Int)?.let(warmthRange::percentAt)?.let { now ->
+                HubColour.entries.firstOrNull { it.warmth != null && abs(it.warmth - now) <= 15 }
+              }
         }
-    return Reading(on, level)
+    return Reading(on, level, colour)
+  }
+
+  private fun inColour(dps: Map<String, Any>) = modeDp != null && dps[modeDp] == "colour"
+
+  private fun shownColour(dps: Map<String, Any>) = (dps[colourDp] as? String)?.let(LightColour::parse)
+
+  /** What to send to bring about [change], given the state [now] that it was last seen in. */
+  fun values(change: Change, now: Map<String, Any>): Map<String, Any> {
+    change.power?.let { return mapOf(powerDp to it) }
+    if (change == Change()) return emptyMap()
+    val out = linkedMapOf<String, Any>(powerDp to true)
+    val colour = change.colour?.takeIf { canColour }
+    val level = (change.level ?: runCatching { reading(now).level }.getOrNull() ?: 100).coerceIn(1, 100)
+    val bright = brightnessDp?.let { it to brightnessRange.valueAt(level) }
+    when {
+      // The bulb's own whites are far better than white mixed from colours.
+      colour?.warmth != null && warmthDp != null -> {
+        out[modeDp!!] = "white"
+        out[warmthDp] = warmthRange.valueAt(colour.warmth)
+        bright?.let { out += it }
+      }
+      colour != null -> {
+        out[modeDp!!] = "colour"
+        out[colourDp!!] = LightColour.of(colour.rgb, level).text(newColours)
+      }
+      change.level == null -> {}
+      inColour(now) -> {
+        val showing = shownColour(now)
+        if (showing != null) {
+          out[colourDp!!] =
+              showing.copy(level = level).text((now[colourDp] as String).length == NEW_COLOUR_LENGTH)
+        }
+      }
+      else -> bright?.let { out += it }
+    }
+    return out
   }
 }
 
-internal data class Reading(val on: Boolean, val level: Int?)
+private fun IntRange.percentAt(raw: Int): Int? =
+    if (last > first) ((raw - first) * 100f / (last - first)).roundToInt().coerceIn(0, 100) else null
 
-/** Bulbs describe a colour as rrggbbhhhhssvv (older) or hhhhssssvvvv with v out of 1000. */
-private fun colourLevel(raw: Any?): Int? {
-  val s = raw as? String ?: return null
-  return when (s.length) {
-    14 -> s.substring(12).toIntOrNull(16)?.let { (it * 100 / 255f).roundToInt() }
-    12 -> s.substring(8).toIntOrNull(16)?.let { (it / 10f).roundToInt() }
-    else -> null
-  }?.coerceIn(0, 100)
+private fun IntRange.valueAt(percent: Int) = (first + percent / 100f * (last - first)).roundToInt()
+
+/** Something to bring about. Empty just has a look. Dimming or colouring a light turns it on. */
+internal data class Change(
+    val power: Boolean? = null,
+    val level: Int? = null,
+    val colour: HubColour? = null,
+)
+
+internal data class Reading(val on: Boolean, val level: Int?, val colour: HubColour? = null)
+
+private const val NEW_COLOUR_LENGTH = 12
+
+/**
+ * A colour as bulbs describe one: rrggbbhhhhssvv on older ones, with s and v out of 255, or
+ * hhhhssssvvvv with them out of 1000. [level] is v as a percentage.
+ */
+private data class LightColour(val hue: Int, val saturation: Float, val level: Int) {
+  fun looksLike(other: LightColour) =
+      abs((hue - other.hue + 540) % 360 - 180) <= 12 && abs(saturation - other.saturation) <= 0.1f
+
+  fun text(new: Boolean): String {
+    val v = level / 100f
+    if (new) return "%04x%04x%04x".format(hue, (saturation * 1000).roundToInt(), level * 10)
+    fun part(n: Int): Int { // the usual conversion from hue, saturation and value
+      val k = (n + hue / 60f) % 6
+      return ((v - v * saturation * minOf(k, 4 - k, 1f).coerceAtLeast(0f)) * 255).roundToInt()
+    }
+    return "%02x%02x%02x%04x%02x%02x"
+        .format(part(5), part(3), part(1), hue, (saturation * 255).roundToInt(), (v * 255).roundToInt())
+  }
+
+  companion object {
+    fun parse(s: String): LightColour? {
+      fun at(from: Int, to: Int) = s.substring(from, to).toInt(16)
+      return runCatching {
+            when (s.length) {
+              14 -> LightColour(at(6, 10), at(10, 12) / 255f, (at(12, 14) * 100 / 255f).roundToInt())
+              NEW_COLOUR_LENGTH ->
+                  LightColour(at(0, 4), at(4, 8) / 1000f, (at(8, 12) / 10f).roundToInt())
+              else -> null
+            }
+          }
+          .getOrNull()
+          ?.let { it.copy(level = it.level.coerceIn(0, 100)) }
+    }
+
+    fun of(rgb: Int, level: Int): LightColour {
+      val (r, g, b) = listOf(16, 8, 0).map { (rgb shr it) and 0xFF }
+      val high = maxOf(r, g, b)
+      val spread = (high - minOf(r, g, b)).toFloat()
+      val sixths =
+          when {
+            spread == 0f -> 0f
+            high == r -> (g - b) / spread
+            high == g -> 2 + (b - r) / spread
+            else -> 4 + (r - g) / spread
+          }
+      return LightColour(
+          ((sixths * 60).roundToInt() + 360) % 360, if (high == 0) 0f else spread / high, level)
+    }
+  }
 }
 
 internal fun parseDevices(json: String): List<TuyaDevice> =
@@ -97,7 +204,12 @@ private fun parseDevice(d: JSONObject): TuyaDevice {
   val dps = mapping.keys().asSequence().sortedBy { it.toIntOrNull() ?: Int.MAX_VALUE }.toList()
   fun dp(vararg codes: String) = dps.firstOrNull { mapping.getJSONObject(it).optString("code") in codes }
   val brightness = dp("bright_value", "bright_value_v2")
-  val range = brightness?.let { mapping.getJSONObject(it).optJSONObject("values") }
+  val warmth = dp("temp_value", "temp_value_v2")
+  val colour = dp("colour_data", "colour_data_v2")
+  fun range(dp: String?): IntRange {
+    val values = dp?.let { mapping.getJSONObject(it).optJSONObject("values") }
+    return (values?.optInt("min", 0) ?: 0)..(values?.optInt("max", 100) ?: 100)
+  }
   val name = d.getString("name")
   return TuyaDevice(
       id = d.getString("id"),
@@ -108,12 +220,17 @@ private fun parseDevice(d: JSONObject): TuyaDevice {
       room = d.optString("room"),
       icon = iconFor(name, d.optString("category"), d.optString("icon")),
       home = d.optInt("home", 0),
+      hidden = d.optBoolean(HIDDEN),
+      staysOn = d.optBoolean(STAYS_ON),
       shortName = d.optString("short_name", name),
       powerDp = dp("switch", "switch_1", "switch_led") ?: "1",
       brightnessDp = brightness,
-      brightnessRange = (range?.optInt("min", 0) ?: 0)..(range?.optInt("max", 100) ?: 100),
+      brightnessRange = range(brightness),
       modeDp = dp("work_mode"),
-      colourDp = dp("colour_data", "colour_data_v2"))
+      colourDp = colour,
+      warmthDp = warmth,
+      warmthRange = range(warmth),
+      newColours = colour != null && mapping.getJSONObject(colour).optString("code") == "colour_data_v2")
 }
 
 private fun iconFor(name: String, category: String, asked: String): HubIcon {
@@ -128,9 +245,9 @@ private fun iconFor(name: String, category: String, asked: String): HubIcon {
   }
 }
 
-/** The devices given a "home" number in the file, in that order, or the first few if none were. */
-internal fun homeDevices(all: List<TuyaDevice>): List<TuyaDevice> =
-    all.filter { it.home > 0 }.sortedBy { it.home }.ifEmpty { all }.take(HOME_DIALS)
+/** Choices made on the Portal, kept in the devices file under these names. */
+private const val HIDDEN = "hidden"
+private const val STAYS_ON = "stays_on"
 
 // --- talking to them --------------------------------------------------------------
 
@@ -139,10 +256,10 @@ internal class NotUnderstood(cause: IOException) : IOException(cause.message, ca
 
 internal interface TuyaLink {
   /**
-   * Switches the device if [power] is given, then returns its raw state. Blocks. Throws
+   * Sends the device any [values] to take on, then returns its raw state. Blocks. Throws
    * [NotUnderstood] when the device was reached but could not be talked to.
    */
-  fun exchange(device: TuyaDevice, power: Boolean?): Map<String, Any>
+  fun exchange(device: TuyaDevice, values: Map<String, Any>): Map<String, Any>
 
   /** Listens for devices announcing where they are. Blocks for several seconds. */
   fun find(): List<Announcement>
@@ -157,17 +274,17 @@ internal class LanLink(
     private val patienceMs: Long = 15_000,
     private val wifi: WifiManager? = null,
 ) : TuyaLink {
-  override fun exchange(device: TuyaDevice, power: Boolean?): Map<String, Any> {
+  override fun exchange(device: TuyaDevice, values: Map<String, Any>): Map<String, Any> {
     if (device.ip.isBlank()) throw IOException("No address known")
     return connect(device.ip).use { first ->
-      runCatching { talk(first, device, power) }
+      runCatching { talk(first, device, values) }
     }.getOrElse { e ->
       if (e !is IOException) throw e
       // They take one connection at a time, so a clash with the Mac or a phone is normal.
       Thread.sleep(1000)
       connect(device.ip).use {
         try {
-          talk(it, device, power)
+          talk(it, device, values)
         } catch (e: IOException) {
           throw NotUnderstood(e)
         }
@@ -192,7 +309,7 @@ internal class LanLink(
     }
   }
 
-  private fun talk(socket: Socket, device: TuyaDevice, power: Boolean?): Map<String, Any> {
+  private fun talk(socket: Socket, device: TuyaDevice, values: Map<String, Any>): Map<String, Any> {
     val codec = TuyaCodec(device.id, device.key, device.version)
     val input = DataInputStream(socket.getInputStream().buffered())
     val output = socket.getOutputStream()
@@ -201,8 +318,8 @@ internal class LanLink(
       output.write(codec.finishSession(codec.read(input)))
     }
     val state = HashMap<String, Any>()
-    if (power != null) {
-      output.write(codec.control(device.powerDp, power))
+    if (values.isNotEmpty()) {
+      output.write(codec.control(values))
       codec.dps(codec.read(input))?.let(state::putAll)
     }
     output.write(codec.query(device.powerDp))
@@ -273,7 +390,7 @@ internal class LanLink(
  *
  * [refresh] brings the whole list up to date from the Tuya account, or is null without one. It is
  * used now and then, and at once when a device stops making sense, since a plug that is set up again
- * in the phone app gets a new key.
+ * in the phone app gets a new key. [onChoice] saves what is chosen about a device on the Portal.
  */
 internal class DeviceHub(
     list: List<TuyaDevice>,
@@ -281,6 +398,7 @@ internal class DeviceHub(
     private val scope: CoroutineScope,
     private val refresh: (() -> List<TuyaDevice>)? = null,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val onChoice: (id: String, what: String, yes: Boolean) -> Unit = { _, _, _ -> },
     private val onMoved: (List<TuyaDevice>) -> Unit,
 ) {
   private class Entry(@Volatile var device: TuyaDevice) {
@@ -291,6 +409,10 @@ internal class DeviceHub(
     @Volatile var gone = false
     /** How often the account has been asked on its behalf since it last made sense. */
     @Volatile var asked = 0
+    /** Everything it has said about itself so far. */
+    @Volatile var last: Map<String, Any> = emptyMap()
+    /** What to do once the message being sent has been answered. Guarded by this entry. */
+    var next: Change? = null
   }
 
   private val entries = list.map(::Entry)
@@ -302,8 +424,27 @@ internal class DeviceHub(
   @Volatile private var syncDue: Long? = null
 
   private val shown =
-      MutableStateFlow(list.map { HubDevice(it.id, it.shortName, it.icon, DeviceState.UNKNOWN) })
+      MutableStateFlow(
+          list.map {
+            HubDevice(
+                it.id,
+                it.shortName,
+                it.icon,
+                DeviceState.UNKNOWN,
+                fullName = it.name,
+                room = it.room,
+                canDim = it.brightnessDp != null,
+                canColour = it.canColour,
+                home = it.home,
+                hidden = it.hidden,
+                staysOn = it.staysOn)
+          })
   val devices: StateFlow<List<HubDevice>> = shown.asStateFlow()
+
+  private val syncShown = MutableStateFlow<SyncState?>(SyncState.Ready.takeIf { refresh != null })
+  /** How syncing by hand is going, or null without an account to sync with. */
+  val sync: StateFlow<SyncState?> = syncShown.asStateFlow()
+  private val saving = Mutex()
 
   /** Keeps checking until cancelled: often enough to notice changes made from elsewhere. */
   suspend fun watch() = coroutineScope {
@@ -332,7 +473,7 @@ internal class DeviceHub(
         e.lock.withLock {
           if (e.pressed || e.gone) return
           try {
-            val reading = ask(e, null)
+            val reading = ask(e, Change())
             if (!e.pressed) show(e, reading)
             return
           } catch (failure: IOException) {
@@ -347,60 +488,149 @@ internal class DeviceHub(
     else if (e.misses == 1 || e.misses == MISSES_ALLOWED) search()
   }
 
+  private fun entry(idOrName: String) =
+      byId[idOrName] ?: entries.single { it.device.name == idOrName }
+
   fun press(idOrName: String) {
-    val e = byId[idOrName] ?: entries.single { it.device.name == idOrName }
-    if (e.pressed) return
-    val before = now(e) ?: return
-    // Something unseen is looked at, not switched: nobody can say which way it would go.
-    val want =
-        when (before.state) {
-          DeviceState.ON -> false
-          DeviceState.OFF -> true
-          else -> null
-        }
-    e.pressed = true
-    change(e) {
-      it.copy(
-          changing = true,
-          state =
-              when (want) {
-                true -> DeviceState.ON
-                false -> DeviceState.OFF
-                null -> before.state
-              })
-    }
-    scope.launch {
-      e.lock.withLock {
-        try {
-          val reading =
-              try {
-                ask(e, want)
-              } catch (failure: IOException) {
-                val was = e.device
-                if (failure is NotUnderstood) sync(minGap = PRESS_SYNC_GAP_MS) else search()
-                if (e.device.ip == was.ip && e.device.key == was.key) throw failure
-                ask(e, want)
-              }
-          show(e, reading)
-        } catch (failure: IOException) {
-          e.misses = maxOf(e.misses, 1)
-          offline(e, failure)
-        } finally {
-          e.pressed = false
+    val e = entry(idOrName)
+    synchronized(e) {
+      val before = now(e) ?: return
+      if (before.changing) return
+      // Something unseen is looked at, not switched: nobody can say which way it would go.
+      when (before.state) {
+        DeviceState.ON -> power(e, false)
+        DeviceState.OFF -> power(e, true)
+        else -> {
+          change(e) { it.copy(changing = true) }
+          send(e, Change())
         }
       }
     }
   }
 
-  private suspend fun ask(e: Entry, power: Boolean?): Reading =
-      withContext(Dispatchers.IO) { e.device.reading(link.exchange(e.device, power)) }
+  fun allOff(devices: List<HubDevice>) =
+      devices.forEach { d ->
+        val e = byId[d.id] ?: return@forEach
+        synchronized(e) { if (now(e)?.state == DeviceState.ON) power(e, false) }
+      }
+
+  private fun power(e: Entry, on: Boolean) {
+    change(e) { it.copy(changing = true, state = if (on) DeviceState.ON else DeviceState.OFF) }
+    send(e, Change(power = on))
+  }
+
+  /** Dims or colours a light, which turns it on. Can be called as often as a finger moves. */
+  fun adjust(idOrName: String, level: Int? = null, colour: HubColour? = null) {
+    val e = entry(idOrName)
+    synchronized(e) {
+      val before = now(e) ?: return
+      if (before.state != DeviceState.ON && before.state != DeviceState.OFF) return
+      change(e) {
+        it.copy(
+            state = DeviceState.ON,
+            changing = false,
+            level = level ?: it.level,
+            colour = colour ?: it.colour)
+      }
+      val waiting = e.next?.takeIf { it.power == null }
+      send(e, Change(level = level ?: waiting?.level, colour = colour ?: waiting?.colour))
+    }
+  }
+
+  fun showOnHome(id: String, yes: Boolean) = choose(id, HIDDEN, { it.hidden }) { it.copy(hidden = !yes) }
+
+  fun staysOn(id: String, yes: Boolean) = choose(id, STAYS_ON, { it.staysOn }) { it.copy(staysOn = yes) }
+
+  private fun choose(
+      id: String,
+      what: String,
+      chosen: (HubDevice) -> Boolean,
+      how: (HubDevice) -> HubDevice,
+  ) {
+    val e = byId[id] ?: return
+    change(e, how)
+    scope.launch(Dispatchers.IO) {
+      // Saves how it stands now, so that two quick changes cannot end up the wrong way round.
+      saving.withLock {
+        val yes = chosen(now(e) ?: return@withLock)
+        runCatching { onChoice(id, what, yes) }
+            .onFailure { Log.w(TAG, "a choice was not saved: ${it.javaClass.simpleName}") }
+      }
+    }
+  }
+
+  fun syncNow() {
+    if (refresh == null || syncShown.getAndUpdate { SyncState.Busy } == SyncState.Busy) return
+    scope.launch {
+      var result: SyncState = SyncState.Failed
+      try {
+        sync { result = it }
+      } finally {
+        syncShown.value = result
+      }
+    }
+  }
+
+  /** Sends [change], or leaves it for when the device has dealt with the one before. */
+  private fun send(e: Entry, change: Change) {
+    e.next = change
+    if (e.pressed) return
+    e.pressed = true
+    scope.launch {
+      e.lock.withLock {
+        try {
+          while (true) {
+            val reading = attempt(e, synchronized(e) { e.next.also { e.next = null } } ?: Change())
+            synchronized(e) {
+              // With more to send, what the screen shows is already ahead of this answer.
+              if (e.next == null) {
+                show(e, reading)
+                e.pressed = false
+              }
+            }
+            if (!e.pressed) break
+            delay(ADJUST_GAP_MS)
+          }
+        } catch (failure: IOException) {
+          synchronized(e) {
+            e.next = null
+            e.misses = maxOf(e.misses, 1)
+            offline(e, failure)
+            e.pressed = false
+          }
+        }
+      }
+    }
+  }
+
+  private suspend fun attempt(e: Entry, change: Change): Reading =
+      try {
+        ask(e, change)
+      } catch (failure: IOException) {
+        val was = e.device
+        if (failure is NotUnderstood) sync(minGap = PRESS_SYNC_GAP_MS) else search()
+        if (e.device.ip == was.ip && e.device.key == was.key) throw failure
+        ask(e, change)
+      }
+
+  private suspend fun ask(e: Entry, change: Change): Reading =
+      withContext(Dispatchers.IO) {
+        val device = e.device
+        val answer = link.exchange(device, device.values(change, e.last))
+        if (device.powerDp !in answer) throw IOException("No on or off in the answer")
+        e.last += answer
+        device.reading(e.last)
+      }
 
   private fun show(e: Entry, r: Reading) {
     e.misses = 0
     e.asked = 0
     change(e) {
       it.copy(
-          state = if (r.on) DeviceState.ON else DeviceState.OFF, level = r.level, changing = false)
+          state = if (r.on) DeviceState.ON else DeviceState.OFF,
+          level = r.level,
+          colour = r.colour,
+          changing = false)
     }
   }
 
@@ -443,7 +673,7 @@ internal class DeviceHub(
   }
 
   /** Brings names, rooms and keys up to date. Returns false if it was too soon to ask again. */
-  private suspend fun sync(minGap: Long = 0): Boolean {
+  private suspend fun sync(minGap: Long = 0, result: (SyncState) -> Unit = {}): Boolean {
     val refresh = refresh ?: return false
     return syncing.withLock {
       val time = clock()
@@ -453,7 +683,7 @@ internal class DeviceHub(
       // Once saved it has to be used as well, even if Home is left halfway through.
       withContext(NonCancellable + Dispatchers.IO) {
         try {
-          adopt(refresh())
+          result(SyncState.Done(adopt(refresh())))
           syncDue = time + SYNC_EVERY_MS
         } catch (e: IOException) {
           Log.w(TAG, "Tuya account not checked: ${e.message}")
@@ -463,22 +693,29 @@ internal class DeviceHub(
     }
   }
 
-  private fun adopt(fresh: List<TuyaDevice>) {
+  /** Returns how many devices turned out to be different. */
+  private fun adopt(fresh: List<TuyaDevice>): Int {
     val byId = fresh.associateBy { it.id }
+    var changes = 0
     for (e in entries) {
       if (e.gone) continue
       val new = byId[e.device.id]
       if (new == null) {
         e.gone = true
+        changes++
         shown.update { all -> all.filter { it.id != e.device.id } }
         continue
       }
       val rekeyed = new.key != e.device.key
+      if (rekeyed || new.name != e.device.name || new.room != e.device.room) changes++
       // The address is found on the network, so what is known here is at least as good.
       e.device = new.copy(ip = e.device.ip, version = e.device.version)
-      change(e) { it.copy(name = new.shortName, icon = new.icon) }
+      change(e) {
+        it.copy(name = new.shortName, fullName = new.name, icon = new.icon, room = new.room)
+      }
       if (rekeyed) scope.launch { check(e) }
     }
+    return changes
   }
 
   private companion object {
@@ -489,6 +726,7 @@ internal class DeviceHub(
     const val CHECK_MS = 30_000L
     const val RECHECK_MS = 10_000L
     const val MISSES_ALLOWED = 3
+    const val ADJUST_GAP_MS = 60L
     const val SEARCH_EVERY_MS = 60_000L
   }
 }
@@ -517,18 +755,23 @@ internal object HubDevices {
     val account = File(context.noBackupFilesDir, ACCOUNT_FILE)
     val newAccount =
         take(File(context.getExternalFilesDir(null), ACCOUNT_FILE), account) { parseAccount(it) }
-    if (take(pushed, private) { parseDevices(it) } || newAccount) hub = null
+    val before = if (private.exists()) private.readText() else "[]"
+    val newDevices = take(pushed, private) { parseDevices(it) }
+    if (newDevices) private.write(withChoicesFrom(before, private.readText()))
+    if (newDevices || newAccount) hub = null
     hub?.let { return it }
     if (!private.exists()) return null
-    val json = private.readText()
-    val all = parseDevices(json)
+    val all = parseDevices(private.readText())
     val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     val refresh = { refresh(private, TuyaCloud(parseAccount(account.readText()))) }
+    fun update(how: (String) -> String) = synchronized(this) { private.write(how(private.readText())) }
     return DeviceHub(
-            homeDevices(all), LanLink(wifi = wifi), scope, refresh.takeIf { account.exists() }) {
-                moved ->
-              synchronized(this) { private.write(withAddresses(private.readText(), moved)) }
-            }
+            all,
+            LanLink(wifi = wifi),
+            scope,
+            refresh.takeIf { account.exists() },
+            onChoice = { id, what, yes -> update { withChoice(it, id, what, yes) } },
+            onMoved = { moved -> update { withAddresses(it, moved) } })
         .also { hub = it }
   }
 
@@ -563,6 +806,22 @@ internal object HubDevices {
     part.writeText(text)
     if (!part.renameTo(this)) throw IOException("Could not save $name")
   }
+
+  internal fun withChoice(json: String, id: String, what: String, yes: Boolean): String {
+    val all = JSONArray(json)
+    for (i in 0 until all.length()) {
+      val d = all.getJSONObject(i)
+      if (d.getString("id") == id) if (yes) d.put(what, true) else d.remove(what)
+    }
+    return all.toString()
+  }
+
+  /** Carries what was chosen on the Portal over to a newly sent file. */
+  internal fun withChoicesFrom(old: String, new: String): String =
+      parseDevices(old).fold(new) { json, d ->
+        val hidden = if (d.hidden) withChoice(json, d.id, HIDDEN, true) else json
+        if (d.staysOn) withChoice(hidden, d.id, STAYS_ON, true) else hidden
+      }
 
   internal fun withAddresses(json: String, moved: List<TuyaDevice>): String {
     val all = JSONArray(json)

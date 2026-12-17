@@ -47,6 +47,7 @@ import com.immortal.launcher.NowPlayingHub
 import com.immortal.launcher.TimerStore
 import com.immortal.launcher.Weather
 import java.net.HttpURLConnection
+import java.net.NetworkInterface
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -55,6 +56,8 @@ import kotlinx.coroutines.withContext
 private const val WEATHER_EVERY_MS = 15 * 60_000L
 private const val WEATHER_RETRY_MS = 60_000L
 private const val RING_EVERY_MS = 5_000L
+private const val NETWORK_EVERY_MS = 5_000L
+private const val SEEN_HOUSE = "seen_house"
 
 /** Outlives the screen, so coming back to Home never starts from blank. */
 internal object HubCache {
@@ -64,10 +67,15 @@ internal object HubCache {
 
 /**
  * The hub in front of Immortal's own launcher. Home is [HubScreen]; "Apps" opens [apps], which is
- * upstream's grid unchanged, and [showApps] is cleared by the Home button or Back.
+ * upstream's grid unchanged, and [house] holds the open [HouseScreen]. The Home button clears both.
  */
 @Composable
-fun HubHome(showApps: MutableState<Boolean>, onCall: () -> Unit, apps: @Composable () -> Unit) {
+fun HubHome(
+    showApps: MutableState<Boolean>,
+    house: MutableState<HouseView?> = remember { mutableStateOf(null) },
+    onCall: () -> Unit,
+    apps: @Composable () -> Unit,
+) {
   val context = LocalContext.current
   // Only upstream's grid can silence a ringing timer, so it takes over until that is done.
   val ringing by
@@ -96,21 +104,83 @@ fun HubHome(showApps: MutableState<Boolean>, onCall: () -> Unit, apps: @Composab
   val hub = rememberDevices(context)
   val devices = hub.value?.devices?.collectAsState()?.value
   val minute = minuteOfDay(now)
+  val light = isLight(minute, weather?.sunrise ?: 7 * 60, weather?.sunset ?: 19 * 60)
+  house.value?.let { view ->
+    House(view, hub, devices, light) { house.value = null }
+    return
+  }
   HubScreen(
       HubState(
           clock = clockText(now),
-          light = isLight(minute, weather?.sunrise ?: 7 * 60, weather?.sunset ?: 19 * 60),
+          light = light,
           weather = weather?.takeIf { it.isFresh(now) },
           player = rememberPlayer(context),
-          devices = if (hub.looked) devices.orEmpty() else devices),
+          devices = (if (hub.looked) devices.orEmpty() else devices)?.let(::onHome),
+          house = devices?.ifEmpty { null }?.let(::devicesSummary)),
       HubActions(
           onCall = onCall,
           onApps = { showApps.value = true },
           onDevice = { hub.value?.press(it.id) },
+          onDeviceHeld = { house.value = HouseView(device = it.id) },
+          onHouse = { house.value = HouseView() },
           onPlayPause = NowPlayingHub::playPause,
           onPrevious = NowPlayingHub::previous,
           onNext = NowPlayingHub::next))
 }
+
+@Composable
+private fun House(
+    view: HouseView,
+    hub: DevicesView,
+    devices: List<HubDevice>?,
+    light: Boolean,
+    onClose: () -> Unit,
+) {
+  val context = LocalContext.current
+  val seen = remember { context.getSharedPreferences("hub", Context.MODE_PRIVATE) }
+  var firstTime by remember { mutableStateOf(!seen.getBoolean(SEEN_HOUSE, false)) }
+  val gotIt = {
+    seen.edit().putBoolean(SEEN_HOUSE, true).apply()
+    firstTime = false
+  }
+  var looks by remember { mutableStateOf(0) }
+  val network by
+      produceState(true, looks) {
+        while (true) {
+          value = withContext(Dispatchers.IO) { onNetwork() }
+          delay(NETWORK_EVERY_MS)
+        }
+      }
+  BackHandler { if (!view.back()) onClose() }
+  HouseScreen(
+      HouseState(
+          light = light,
+          devices = if (hub.looked) devices.orEmpty() else devices,
+          network = network,
+          sync = hub.value?.sync?.collectAsState()?.value,
+          firstTime = firstTime),
+      HouseActions(
+          onBack = onClose,
+          onDevice = { hub.value?.press(it.id) },
+          onLevel = { d, level -> hub.value?.adjust(d.id, level = level) },
+          onColour = { d, colour -> hub.value?.adjust(d.id, colour = colour) },
+          onHome = { d, yes -> hub.value?.showOnHome(d.id, yes) },
+          onStaysOn = { d, yes -> hub.value?.staysOn(d.id, yes) },
+          onAllOff = { hub.value?.allOff(it) },
+          onSync = { hub.value?.syncNow() },
+          onTryAgain = { looks++ },
+          onGotIt = gotIt),
+      view)
+}
+
+/** Whether there is a home network to talk to devices on, with or without the internet. */
+private fun onNetwork(): Boolean =
+    runCatching {
+          NetworkInterface.getNetworkInterfaces().asSequence().any { n ->
+            n.isUp && !n.isLoopback && n.inetAddresses.asSequence().any { it.isSiteLocalAddress }
+          }
+        }
+        .getOrDefault(true)
 
 private class DevicesView(val value: DeviceHub?, val looked: Boolean)
 
