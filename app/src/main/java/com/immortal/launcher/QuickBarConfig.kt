@@ -35,7 +35,7 @@ object QuickBarConfig {
       prefs(c).edit().putBoolean("show_system_recents", on).apply()
 
   /** The floating Back/Home control ([NavControl]). */
-  fun floatingNav(c: Context): Boolean = prefs(c).getBoolean("floating_nav", false)
+  fun floatingNav(c: Context): Boolean = prefs(c).getBoolean("floating_nav", true)
 
   fun setFloatingNav(c: Context, on: Boolean) =
       prefs(c).edit().putBoolean("floating_nav", on).apply()
@@ -59,7 +59,7 @@ object QuickBarConfig {
       val enabled: Boolean = false,
       val alwaysShow: Boolean = false,
       val showSystemRecents: Boolean = true,
-      val floatingNav: Boolean = false,
+      val floatingNav: Boolean = true, // this fork runs on a Mini, which has no other way back
   )
 
   fun load(c: Context): Settings =
