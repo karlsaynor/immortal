@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.content.ComponentName
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -26,6 +27,7 @@ import android.provider.Settings
  * explicitly launchable — that's what the Calls tile bridges to.
  */
 object SettingsGuard {
+  private const val SCREENSAVER = "screensaver_components"
 
   /**
    * Directly turn the system Dream on/off. Used to keep the screen dark after an
@@ -54,6 +56,44 @@ object SettingsGuard {
     }
   }
 
+  /** The digital-clock screensaver if enabled, otherwise the photo frame. */
+  private fun screensaver(context: Context): String {
+    val dreamServiceClass =
+        if (DigitalClockConfig.load(context).enabled) {
+          DigitalClockDreamService::class.java
+        } else {
+          PhotoDreamService::class.java
+        }
+    return ComponentName(context, dreamServiceClass).flattenToShortString()
+  }
+
+  /**
+   * Takes the screensaver back whenever something else claims it. The stock launcher does so every
+   * time it opens, and would keep it for as long as the Portal was left there.
+   */
+  fun watchScreensaver(context: Context) {
+    val app = context.applicationContext
+    val main = Handler(Looper.getMainLooper())
+    val takeBack = Runnable {
+      runCatching {
+        if (!ScreensaverConfig.load(app).enabled) return@runCatching
+        val ours = screensaver(app)
+        if (Settings.Secure.getString(app.contentResolver, SCREENSAVER) != ours) {
+          Settings.Secure.putString(app.contentResolver, SCREENSAVER, ours)
+        }
+      }
+    }
+    app.contentResolver.registerContentObserver(
+        Settings.Secure.getUriFor(SCREENSAVER),
+        false,
+        object : ContentObserver(main) {
+          override fun onChange(selfChange: Boolean) {
+            main.removeCallbacks(takeBack)
+            main.postDelayed(takeBack, 1000)
+          }
+        })
+  }
+
   fun reaffirmScreensaver(context: Context) {
     runCatching {
       val resolver = context.contentResolver
@@ -66,16 +106,9 @@ object SettingsGuard {
         Settings.Secure.putInt(resolver, "screensaver_enabled", 0)
         return@runCatching
       }
-      // Use the digital-clock screensaver if enabled, otherwise the photo frame.
-      val dreamServiceClass =
-          if (DigitalClockConfig.load(context).enabled) {
-            DigitalClockDreamService::class.java
-          } else {
-            PhotoDreamService::class.java
-          }
-      val ours = ComponentName(context, dreamServiceClass).flattenToShortString()
-      if (Settings.Secure.getString(resolver, "screensaver_components") != ours) {
-        Settings.Secure.putString(resolver, "screensaver_components", ours)
+      val ours = screensaver(context)
+      if (Settings.Secure.getString(resolver, SCREENSAVER) != ours) {
+        Settings.Secure.putString(resolver, SCREENSAVER, ours)
       }
       if (Settings.Secure.getString(resolver, "screensaver_default_component") != ours) {
         Settings.Secure.putString(resolver, "screensaver_default_component", ours)

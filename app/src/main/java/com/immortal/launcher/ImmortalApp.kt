@@ -60,6 +60,7 @@ class ImmortalApp : Application() {
 
     // Apply the user's status-bar choice (default hidden — the wall-frame look).
     SettingsGuard.applyStatusBar(this)
+    SettingsGuard.watchScreensaver(this)
 
     // Keep our accessibility service enabled — baseline launcher infrastructure now (it backs
     // the Calls→stock-home bridge, the phone remote, and the quick-button cluster). No-op
