@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -426,6 +427,121 @@ class TuyaDevicesTest {
     hub.staysOn("id-a", true)
     assertEquals(listOf(true, true), hub.devices.value.single().let { listOf(it.hidden, it.staysOn) })
     eventually { saved.toSet() == setOf("id-a hidden true", "id-a stays_on true") }
+  }
+
+  // --- when only the internet can reach it ------------------------------------------
+
+  private class FakeInternet : Internet {
+    var on = true
+    var down = false
+    var reads = 0
+
+    override fun read(device: TuyaDevice): Map<String, Any> {
+      reads++
+      if (down) throw IOException("offline there too")
+      return mapOf("1" to on)
+    }
+
+    override fun write(device: TuyaDevice, values: Map<String, Any>) {
+      if (down) throw IOException("offline there too")
+      on = values["1"] as Boolean
+    }
+  }
+
+  private val internet = FakeInternet()
+  private var moment = 0L
+  private var near = false
+  private val backed = BackupLink(link, internet, { near }, { moment })
+  private val lamp = one(entry("a"))
+
+  @Test
+  fun withTheDeviceInReach_theInternetIsNeverUsed() {
+    link.on["a"] = true
+    assertEquals(mapOf("1" to true), backed.exchange(lamp, emptyMap()))
+    backed.exchange(lamp, mapOf("1" to false))
+    assertEquals(0, internet.reads)
+    assertFalse(backed.away(lamp.id))
+    assertTrue(internet.on)
+  }
+
+  @Test
+  fun outOfReach_itIsReadAndSwitchedThroughTheInternet() {
+    link.down += "a"
+    assertEquals(mapOf("1" to true), backed.exchange(lamp, emptyMap()))
+    assertTrue(backed.away(lamp.id))
+    assertEquals(mapOf("1" to false), backed.exchange(lamp, mapOf("1" to false)))
+    assertFalse(internet.on)
+    assertEquals("the Wi-Fi is not tried again for every tap", 1, link.asked.size)
+  }
+
+  @Test
+  fun theInternetIsAskedSparingly_becauseTuyaLimitsIt() {
+    link.down += "a"
+    repeat(20) {
+      backed.exchange(lamp, emptyMap())
+      moment += 30_000
+    }
+    assertEquals(1, internet.reads)
+    moment += 60_000
+    backed.exchange(lamp, emptyMap())
+    assertEquals(2, internet.reads)
+  }
+
+  @Test
+  fun afterSwitching_itSoonChecksThatItHappened() {
+    link.down += "a"
+    backed.exchange(lamp, mapOf("1" to false))
+    internet.on = true // it did not
+    assertEquals(mapOf("1" to false), backed.exchange(lamp, emptyMap()))
+    moment += 30_000
+    assertEquals(mapOf("1" to true), backed.exchange(lamp, emptyMap()))
+  }
+
+  @Test
+  fun backInReach_itReturnsToTheWiFi() {
+    link.down += "a"
+    backed.exchange(lamp, emptyMap())
+    link.down.clear()
+    near = true
+    moment += 5 * 60_000
+    link.on["a"] = false
+    assertEquals(mapOf("1" to false), backed.exchange(lamp, emptyMap()))
+    assertFalse(backed.away(lamp.id))
+  }
+
+  @Test
+  fun offlineEverywhere_isOffline_andTuyaIsNotPestered_untilSomeoneTaps() {
+    link.down += "a"
+    internet.down = true
+    repeat(5) {
+      assertThrows(IOException::class.java) { backed.exchange(lamp, emptyMap()) }
+      moment += 10_000
+    }
+    assertEquals(1, internet.reads)
+    assertFalse(backed.away(lamp.id))
+    internet.down = false
+    backed.lookAgain(lamp.id)
+    assertEquals(mapOf("1" to true), backed.exchange(lamp, emptyMap()))
+  }
+
+  @Test
+  fun aWrongKey_isSortedOut_ratherThanWorkedAround() {
+    link.oldKeys += lamp.key
+    assertThrows(NotUnderstood::class.java) { backed.exchange(lamp, emptyMap()) }
+    assertEquals(0, internet.reads)
+  }
+
+  @Test
+  fun home_showsADeviceOnTheInternet_asOn_andStillLooksForItNearby() {
+    link.down += "a"
+    val hub = DeviceHub(listOf(lamp), backed, scope) {}
+    runBlocking { hub.check("a") }
+    val shown = hub.devices.value.single()
+    assertEquals("On", shown.label)
+    assertTrue(shown.away)
+    assertEquals(1, link.searches)
+    hub.press("a")
+    eventually { !internet.on && hub.label("a") == "Off" }
   }
 
   @Test

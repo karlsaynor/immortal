@@ -22,8 +22,12 @@ class TuyaCloudTest {
   private val tokenSign = "5302C6FEA785687A9C9F28F2159A8B598174056BA0ADE69EC8C1CC86CCDE8FD9"
   private val devicesSign = "E1C0BE4D607DBE9C5151D4A882B07EE023F3C0A2AF8E2FDD41C2A30AF8FCDF50"
 
+  private val commandSign = "AB42B15C33CEB9609841F2599226916C649AF070FB60E6B362D213DDCDE4711B"
+
   private val key = "fedcba9876543210"
   private val sent = mutableListOf<Pair<String, Map<String, String>>>()
+  private val bodies = mutableListOf<String>()
+  private var time = 1_700_000_000_000
   private val answers =
       mutableMapOf(
           "/v1.0/token?grant_type=1" to """{"access_token":"made-up-token"}""",
@@ -35,9 +39,10 @@ class TuyaCloudTest {
           "/v1.0/homes/7/rooms/1/devices" to """[{"id":"a"}]""")
 
   private val cloud =
-      TuyaCloud(account, { 1_700_000_000_000 }) { url, headers ->
+      TuyaCloud(account, { time }) { url, headers, body ->
         val path = url.removePrefix("https://openapi.tuyaeu.com")
         sent += path to headers
+        if (body != null) bodies += body
         answers[path]?.let { """{"success":true,"result":$it}""" }
             ?: """{"success":false,"code":1106,"msg":"permission deny"}"""
       }
@@ -70,6 +75,74 @@ class TuyaCloudTest {
     answers.clear()
     val e = assertThrows(IOException::class.java) { cloud.fetch(listOf("a")) }
     assertTrue(e.message!!.contains("permission deny"))
+  }
+
+  // --- controlling a device through it ---------------------------------------------
+
+  private val plug =
+      parseDevices("""[{"id":"a","name":"Piano","key":"$key","mapping":{"1":{"code":"switch_1"},"18":{"code":"cur_current"}}}]""")
+          .single()
+  private val bulb =
+      parseDevices(
+              """[{"id":"a","name":"Lamp","key":"$key","mapping":{"1":{"code":"switch_led"},"2":{"code":"work_mode"},
+              "3":{"code":"bright_value","values":{"min":25,"max":255}},"5":{"code":"colour_data"}}}]""")
+          .single()
+
+  @Test
+  fun readsADevice_inItsOwnNumbering() {
+    answers["/v1.0/devices/a"] =
+        """{"online":true,"status":[{"code":"switch_1","value":true},{"code":"cur_current","value":65},{"code":"new","value":1}]}"""
+    assertEquals(mapOf("1" to true, "18" to 65), cloud.read(plug))
+  }
+
+  @Test
+  fun readsColours_asTheBulbWouldSayThem() {
+    answers["/v1.0/devices/a"] =
+        """{"online":true,"status":[{"code":"switch_led","value":true},{"code":"work_mode","value":"colour"},
+        {"code":"colour_data","value":"{\"h\":220.0,\"s\":155.0,\"v\":128.0}"}]}"""
+    assertEquals(Reading(true, 50, HubColour.Blue), bulb.reading(cloud.read(bulb)))
+  }
+
+  @Test
+  fun aDeviceTuyaCannotSeeEither_isAnError() {
+    answers["/v1.0/devices/a"] = """{"online":false,"status":[{"code":"switch_1","value":true}]}"""
+    assertThrows(IOException::class.java) { cloud.read(plug) }
+  }
+
+  @Test
+  fun switches_andSignsWhatItSends() {
+    answers["/v1.0/devices/a/commands"] = "true"
+    cloud.write(plug, mapOf("1" to false))
+    assertEquals("""{"commands":[{"code":"switch_1","value":false}]}""", bodies.single())
+    assertEquals(commandSign, sent.last().second["sign"])
+  }
+
+  @Test
+  fun sendsColours_theWayTuyaWantsThem() {
+    answers["/v1.0/devices/a/commands"] = "true"
+    cloud.write(bulb, bulb.values(Change(level = 50, colour = HubColour.Blue), emptyMap()))
+    val sent = org.json.JSONObject(bodies.single()).getJSONArray("commands")
+    val colour = (0 until sent.length()).map { sent.getJSONObject(it) }.single { it["code"] == "colour_data" }
+    assertEquals(setOf("h", "s", "v"), colour.getJSONObject("value").keys().asSequence().toSet())
+    assertEquals(128, colour.getJSONObject("value").getInt("v"))
+  }
+
+  @Test
+  fun whenTuyaWillNotSwitchIt_itIsAnError() {
+    answers["/v1.0/devices/a/commands"] = "false"
+    assertThrows(IOException::class.java) { cloud.write(plug, mapOf("1" to false)) }
+  }
+
+  @Test
+  fun signsInOnce_andAgainWhenThatRunsOut() {
+    answers["/v1.0/token?grant_type=1"] = """{"access_token":"made-up-token","expire_time":7200}"""
+    answers["/v1.0/devices/a"] = """{"online":true,"status":[{"code":"switch_1","value":true}]}"""
+    fun signIns() = sent.count { "token" in it.first }
+    repeat(3) { cloud.read(plug) }
+    assertEquals(1, signIns())
+    time += 7_200_000
+    cloud.read(plug)
+    assertEquals(2, signIns())
   }
 
   // --- what is done with it ------------------------------------------------------

@@ -459,7 +459,8 @@ private fun Detail(d: HubDevice, actions: HouseActions, onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
           Column(Modifier.weight(1f)) {
             Words(d.fullName, 30, c.ink, Modifier.semantics { heading() }, FontWeight.SemiBold)
-            Label(d.label, 24, 1.35f, colour = if (offline) c.offline else c.inkMuted)
+            val way = if (d.away && known) ", through the internet" else ""
+            Label(d.label + way, 24, 1.35f, colour = if (offline) c.offline else c.inkMuted)
           }
           if (known) Toggle(d.state == DeviceState.ON, d.fullName) { actions.onDevice(d) }
           IconButton("Close", HubIcon.Close, 72.dp, onClose)

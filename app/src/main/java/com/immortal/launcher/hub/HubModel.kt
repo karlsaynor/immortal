@@ -185,6 +185,8 @@ data class HubDevice(
     val hidden: Boolean = false,
     /** Left alone by "All off". */
     val staysOn: Boolean = false,
+    /** Out of the Portal's reach, so controlled through the internet. */
+    val away: Boolean = false,
 ) {
   val label: String
     get() =

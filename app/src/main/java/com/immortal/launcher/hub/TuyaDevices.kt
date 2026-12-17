@@ -18,6 +18,7 @@ import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,8 @@ internal data class TuyaDevice(
     val warmthRange: IntRange,
     /** Newer bulbs write colours another way. */
     val newColours: Boolean,
+    /** What the Tuya account calls each of its numbered values. */
+    val codes: Map<String, String>,
 ) {
   val canColour = modeDp != null && colourDp != null
 
@@ -91,6 +94,22 @@ internal data class TuyaDevice(
         }
     return Reading(on, level, colour)
   }
+
+  /** Raw values from the Tuya account, turned into what the device itself would have said. */
+  fun fromCodes(values: Map<String, Any>): Map<String, Any> =
+      codes
+          .mapNotNull { (dp, code) ->
+            val value = values[code] ?: return@mapNotNull null
+            val own = if (dp == colourDp) LightColour.fromAccount(value.toString(), newColours) else value
+            own?.let { dp to it }
+          }
+          .toMap()
+
+  fun toCodes(values: Map<String, Any>): Map<String, Any> =
+      values.entries.associate { (dp, value) ->
+        val code = codes[dp] ?: throw IOException("Tuya has no name for value $dp")
+        code to (if (dp == colourDp) LightColour.parse(value as String)!!.forAccount(newColours) else value)
+      }
 
   private fun inColour(dps: Map<String, Any>) = modeDp != null && dps[modeDp] == "colour"
 
@@ -164,7 +183,27 @@ private data class LightColour(val hue: Int, val saturation: Float, val level: I
         .format(part(5), part(3), part(1), hue, (saturation * 255).roundToInt(), (v * 255).roundToInt())
   }
 
+  fun forAccount(new: Boolean): JSONObject {
+    val full = if (new) 1000 else 255
+    return JSONObject()
+        .put("h", hue)
+        .put("s", (saturation * full).roundToInt())
+        .put("v", (level / 100f * full).roundToInt())
+  }
+
   companion object {
+    fun fromAccount(json: String, new: Boolean): String? =
+        runCatching {
+              val full = if (new) 1000f else 255f
+              val c = JSONObject(json)
+              LightColour(
+                      c.getDouble("h").roundToInt(),
+                      c.getDouble("s").toFloat() / full,
+                      (c.getDouble("v") * 100 / full).roundToInt())
+                  .text(new)
+            }
+            .getOrNull()
+
     fun parse(s: String): LightColour? {
       fun at(from: Int, to: Int) = s.substring(from, to).toInt(16)
       return runCatching {
@@ -230,7 +269,8 @@ private fun parseDevice(d: JSONObject): TuyaDevice {
       colourDp = colour,
       warmthDp = warmth,
       warmthRange = range(warmth),
-      newColours = colour != null && mapping.getJSONObject(colour).optString("code") == "colour_data_v2")
+      newColours = colour != null && mapping.getJSONObject(colour).optString("code") == "colour_data_v2",
+      codes = dps.associateWith { mapping.getJSONObject(it).optString("code") })
 }
 
 private fun iconFor(name: String, category: String, asked: String): HubIcon {
@@ -263,6 +303,105 @@ internal interface TuyaLink {
 
   /** Listens for devices announcing where they are. Blocks for several seconds. */
   fun find(): List<Announcement>
+
+  /** Whether this device is being controlled the long way round, through the internet. */
+  fun away(id: String): Boolean = false
+
+  /** Someone is waiting for this device, so any rationing is to be put aside. */
+  fun lookAgain(id: String) {}
+}
+
+/** The way to a device through the Tuya account. Both block. */
+internal interface Internet {
+  fun read(device: TuyaDevice): Map<String, Any>
+
+  fun write(device: TuyaDevice, values: Map<String, Any>)
+}
+
+/**
+ * Goes through the [internet] to a device that cannot be reached over Wi-Fi, for as long as that
+ * lasts. Some plugs stop hearing some of the things on their network while staying online.
+ *
+ * Tuya allows an account only so many requests a month, so what it said last is made to do for a
+ * while. [near] has a quick look at whether the device can be reached over Wi-Fi again.
+ */
+internal class BackupLink(
+    private val wifi: TuyaLink,
+    private val internet: Internet,
+    private val near: (TuyaDevice) -> Boolean,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) : TuyaLink by wifi {
+  private class Route {
+    @Volatile var away = false
+    @Volatile var nearAt = 0L
+    /** When to ask the account again, or null for at once. */
+    @Volatile var readAt: Long? = null
+    @Volatile var last: Map<String, Any>? = null
+  }
+
+  private val routes = ConcurrentHashMap<String, Route>()
+
+  override fun away(id: String) = routes[id]?.away == true
+
+  override fun lookAgain(id: String) {
+    routes[id]?.run {
+      nearAt = 0
+      readAt = null
+    }
+  }
+
+  override fun exchange(device: TuyaDevice, values: Map<String, Any>): Map<String, Any> {
+    val route = routes.getOrPut(device.id) { Route() }
+    if (route.away) {
+      // A tap goes the way that is known to work, rather than wait to find out.
+      val back = values.isEmpty() && clock() >= route.nearAt && near(device)
+      if (!back) {
+        if (clock() >= route.nearAt) route.nearAt = clock() + NEAR_EVERY_MS
+        return try {
+          around(route, device, values)
+        } catch (e: IOException) {
+          route.away = false
+          throw e
+        }
+      }
+      route.away = false
+    }
+    return try {
+      wifi.exchange(device, values)
+    } catch (e: NotUnderstood) {
+      throw e // it is in reach, and has a new key
+    } catch (e: IOException) {
+      try {
+        around(route, device, values)
+      } catch (worse: IOException) {
+        throw e
+      }
+          .also {
+            route.away = true
+            route.nearAt = clock() + NEAR_EVERY_MS
+          }
+    }
+  }
+
+  private fun around(route: Route, device: TuyaDevice, values: Map<String, Any>): Map<String, Any> {
+    if (values.isNotEmpty()) {
+      internet.write(device, values)
+      route.readAt = clock() + CONFIRM_MS
+      return (route.last.orEmpty() + values).also { route.last = it }
+    }
+    if (route.readAt?.let { clock() < it } != true) {
+      route.readAt = clock() + READ_EVERY_MS
+      route.last = null
+      route.last = internet.read(device)
+    }
+    return route.last ?: throw IOException("Tuya could not reach it either")
+  }
+
+  private companion object {
+    const val NEAR_EVERY_MS = 5 * 60_000L
+    const val READ_EVERY_MS = 10 * 60_000L
+    const val CONFIRM_MS = 30_000L
+  }
 }
 
 /**
@@ -291,6 +430,10 @@ internal class LanLink(
       }
     }
   }
+
+  /** Whether it answers the door, without the usual patience. */
+  fun near(device: TuyaDevice): Boolean =
+      runCatching { Socket().use { it.connect(InetSocketAddress(device.ip, port), 1500) } }.isSuccess
 
   private fun connect(ip: String): Socket {
     val giveUp = System.nanoTime() + patienceMs * 1_000_000
@@ -473,9 +616,12 @@ internal class DeviceHub(
         e.lock.withLock {
           if (e.pressed || e.gone) return
           try {
+            val before = link.away(e.device.id)
             val reading = ask(e, Change())
             if (!e.pressed) show(e, reading)
-            return
+            // Out of reach it may only have moved, so it is still worth looking for.
+            if (before || !link.away(e.device.id)) return
+            null
           } catch (failure: IOException) {
             e.misses++
             val unseen = now(e)?.state == DeviceState.UNKNOWN
@@ -485,7 +631,7 @@ internal class DeviceHub(
         }
     // Looking for a remedy is slow, so a tap meanwhile need not wait for it.
     if (failure is NotUnderstood) sync(e)
-    else if (e.misses == 1 || e.misses == MISSES_ALLOWED) search()
+    else if (failure == null || e.misses == 1 || e.misses == MISSES_ALLOWED) search()
   }
 
   private fun entry(idOrName: String) =
@@ -502,6 +648,7 @@ internal class DeviceHub(
         DeviceState.OFF -> power(e, true)
         else -> {
           change(e) { it.copy(changing = true) }
+          link.lookAgain(e.device.id)
           send(e, Change())
         }
       }
@@ -630,7 +777,8 @@ internal class DeviceHub(
           state = if (r.on) DeviceState.ON else DeviceState.OFF,
           level = r.level,
           colour = r.colour,
-          changing = false)
+          changing = false,
+          away = link.away(e.device.id))
     }
   }
 
@@ -658,6 +806,7 @@ internal class DeviceHub(
           val version = a.version.ifBlank { e.device.version }
           if (a.ip == e.device.ip && version == e.device.version) continue
           e.device = e.device.copy(ip = a.ip, version = version)
+          link.lookAgain(a.id)
           moved = true
         }
         if (moved) onMoved(entries.map { it.device })
@@ -763,13 +912,14 @@ internal object HubDevices {
     if (!private.exists()) return null
     val all = parseDevices(private.readText())
     val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-    val refresh = { refresh(private, TuyaCloud(parseAccount(account.readText()))) }
+    val cloud = if (account.exists()) TuyaCloud(parseAccount(account.readText())) else null
+    val lan = LanLink(wifi = wifi)
     fun update(how: (String) -> String) = synchronized(this) { private.write(how(private.readText())) }
     return DeviceHub(
             all,
-            LanLink(wifi = wifi),
+            if (cloud != null) BackupLink(lan, cloud, lan::near) else lan,
             scope,
-            refresh.takeIf { account.exists() },
+            cloud?.let { { refresh(private, it) } },
             onChoice = { id, what, yes -> update { withChoice(it, id, what, yes) } },
             onMoved = { moved -> update { withAddresses(it, moved) } })
         .also { hub = it }

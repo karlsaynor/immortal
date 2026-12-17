@@ -16,8 +16,8 @@ import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Names, rooms and keys from the Tuya account. Strictly optional: devices are always controlled over
-// the local network, so if the account cannot be reached the saved list carries on working.
+// The Tuya account: names, rooms and keys, and a way round to any device the Portal cannot reach over
+// Wi-Fi. Strictly optional: everything in reach is controlled over the local network without it.
 
 /** Sign-in for a Tuya developer project, as TinyTuya's tinytuya.json has it. */
 internal class TuyaAccount(val host: String, val id: String, val secret: String, val device: String)
@@ -53,14 +53,28 @@ internal class CloudNews(
 internal class TuyaCloud(
     private val account: TuyaAccount,
     private val now: () -> Long = System::currentTimeMillis,
-    private val get: (url: String, headers: Map<String, String>) -> String = ::httpGet,
-) {
+    private val send: (url: String, headers: Map<String, String>, body: String?) -> String = ::http,
+) : Internet {
   private var token = ""
+  private var tokenEnds = 0L
+
+  override fun read(device: TuyaDevice): Map<String, Any> {
+    val said = ask("/v1.0/devices/${device.id}") as JSONObject
+    if (!said.optBoolean("online")) throw IOException("Tuya cannot reach it either")
+    val status = said.optJSONArray("status")?.objects().orEmpty()
+    return device.fromCodes(status.associate { it.getString("code") to it.get("value") })
+  }
+
+  override fun write(device: TuyaDevice, values: Map<String, Any>) {
+    val commands =
+        device.toCodes(values).map { (code, value) -> JSONObject().put("code", code).put("value", value) }
+    val done = ask("/v1.0/devices/${device.id}/commands", JSONObject().put("commands", JSONArray(commands)))
+    if (done != true) throw IOException("Tuya did not pass it on")
+  }
 
   /** Blocks. [known] are devices of ours, any of which can tell us whose account this is. */
   fun fetch(known: List<String>): CloudNews {
-    token = ""
-    token = (ask("/v1.0/token?grant_type=1") as JSONObject).getString("access_token")
+    signIn()
     val user =
         (listOf(account.device) + known)
             .filter { it.isNotBlank() }
@@ -91,10 +105,33 @@ internal class TuyaCloud(
     return found
   }
 
-  private fun ask(path: String): Any {
+  /** GETs [path], or POSTs [body] to it, signed in. */
+  @Synchronized
+  private fun ask(path: String, body: JSONObject? = null): Any {
+    signIn()
+    return try {
+      exchange(path, body?.toString())
+    } catch (e: IOException) {
+      tokenEnds = 0 // it may be the sign-in that was refused
+      throw e
+    }
+  }
+
+  @Synchronized
+  private fun signIn() {
+    val start = now()
+    if (start < tokenEnds) return
+    token = ""
+    val given = exchange("/v1.0/token?grant_type=1", null) as JSONObject
+    token = given.getString("access_token")
+    // A little early, so that it does not run out on the way.
+    tokenEnds = start + (given.optLong("expire_time") - 60) * 1000
+  }
+
+  private fun exchange(path: String, body: String?): Any {
     val reply =
         try {
-          JSONObject(get("https://${account.host}$path", headers(path)))
+          JSONObject(send("https://${account.host}$path", headers(path, body), body))
         } catch (e: org.json.JSONException) {
           throw IOException("Tuya's answer was unreadable")
         }
@@ -103,13 +140,14 @@ internal class TuyaCloud(
     return reply.opt("result") ?: throw IOException("Tuya's answer was empty")
   }
 
-  private fun headers(path: String): Map<String, String> {
+  private fun headers(path: String, body: String?): Map<String, String> {
     val time = now().toString()
-    val nothing = MessageDigest.getInstance("SHA-256").digest(ByteArray(0)).hex()
+    val method = if (body == null) "GET" else "POST"
+    val hash = MessageDigest.getInstance("SHA-256").digest(body.orEmpty().toByteArray()).hex()
     val sign =
         Mac.getInstance("HmacSHA256").run {
           init(SecretKeySpec(account.secret.toByteArray(), "HmacSHA256"))
-          doFinal("${account.id}$token${time}GET\n$nothing\n\n$path".toByteArray()).hex().uppercase()
+          doFinal("${account.id}$token$time$method\n$hash\n\n$path".toByteArray()).hex().uppercase()
         }
     val signed =
         mapOf("client_id" to account.id, "t" to time, "sign_method" to "HMAC-SHA256", "sign" to sign)
@@ -121,12 +159,17 @@ private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
-private fun httpGet(url: String, headers: Map<String, String>): String {
+private fun http(url: String, headers: Map<String, String>, body: String?): String {
   val c = URL(url).openConnection() as HttpURLConnection
   try {
     c.connectTimeout = 10_000
     c.readTimeout = 10_000
     headers.forEach(c::setRequestProperty)
+    if (body != null) {
+      c.doOutput = true
+      c.setRequestProperty("Content-Type", "application/json")
+      c.outputStream.use { it.write(body.toByteArray()) }
+    }
     return (if (c.responseCode < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText()
         ?: throw IOException("Tuya answered ${c.responseCode}")
   } finally {
