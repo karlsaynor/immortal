@@ -6,8 +6,12 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   merges change the root file freely and have no effect here. To offer the Portal an update, publish a
   release containing `immortal.apk`, then raise `versionCode` in `fork/version.json` to match it.
   Do not use `scripts/cut-release.sh`: it edits the root `version.json`.
-- **Home** is `launcher/hub/`, shown by `HomeActivity` in front of upstream's grid, which is untouched
-  and opens from "Apps". `HubScreenTest` draws each state to `app/build/hub-screens/`.
+- **Look** (`Skin.kt`, see [SKINS.md](SKINS.md)): Immortal settings offers Hub, this fork's, or Classic, which is
+  upstream's home screen and photo frame, untouched. Everything upstream does is still here under either.
+- **Home** is `launcher/hub/`. `HubScreenTest` draws each state to `app/build/hub-screens/`.
+- **Apps** (`hub/AppsScreen.kt`) lists every app but those `Curation` hides or files under Settings. Press and hold to
+  hide or remove one. Its Settings page is the one way on to Immortal's, Meta's and Android's own screens. A
+  finished timer also rings in the hub's look.
 - **Lights and plugs** on Home are Tuya devices, controlled over Wi-Fi with no other computer.
   `hub/TuyaProtocol.kt` is ported from TinyTuya; `tuya-vectors.json` holds messages recorded from it
   with a made-up key. Send the device list with `provisioning/push_devices.py`; it holds the local
@@ -45,3 +49,5 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
 - **Signing**: every build uses the key in `~/.immortal-signing/`, which is not in this repo. Without
   that key the Portal cannot be updated, only wiped and reinstalled.
 - **Merging upstream**: `git fetch upstream && git merge upstream/main`.
+- **Going back to upstream's own build** means uninstalling first, as it is signed with a different key, and so
+  setting the Portal up again. Choosing Classic needs neither.

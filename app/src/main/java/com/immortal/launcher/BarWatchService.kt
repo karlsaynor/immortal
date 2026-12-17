@@ -70,7 +70,7 @@ class BarWatchService : AccessibilityService() {
         ?.let { w -> runCatching { w.root?.packageName?.toString() }.getOrNull() }
         ?.let { app ->
           if (QuickBarConfig.floatingNav(this)) NavControl.setForegroundApp(app)
-          Calls.inFront(app) // to come back Home when a call ends
+          if (Skins.current(this).returnsAfterCalls) Calls.inFront(app) // to come back Home when a call ends
         }
   }
 }

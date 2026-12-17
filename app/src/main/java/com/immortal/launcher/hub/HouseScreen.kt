@@ -369,7 +369,7 @@ private fun Sync(sync: SyncState, wide: Boolean, onSync: () -> Unit) {
 
 /** Text that may take several lines. */
 @Composable
-private fun Words(
+internal fun Words(
     text: String,
     size: Int,
     colour: Color,
@@ -575,7 +575,7 @@ private fun Switch(on: Boolean) {
 }
 
 @Composable
-private fun Choice(text: String, icon: HubIcon, on: Boolean, onPress: () -> Unit) {
+internal fun Choice(text: String, icon: HubIcon, on: Boolean, onPress: () -> Unit) {
   Column(
       Modifier.press(RoundedCornerShape(12.dp), Role.Switch, onPress = onPress).semantics(
           mergeDescendants = true) {

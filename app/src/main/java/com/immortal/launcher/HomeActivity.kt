@@ -138,7 +138,6 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.immortal.launcher.hub.HubHome
 import com.immortal.launcher.ui.theme.SampleAppTheme
 import java.net.HttpURLConnection
 import java.net.URL
@@ -189,19 +188,20 @@ private const val HOME_APP_WIDGET_HOST_ID = 0x4611
  * touch targets, landscape.
  */
 class HomeActivity : ComponentActivity() {
-  /** Whether the app grid is open over the hub's home screen. */
-  private val showApps = mutableStateOf(false)
-  private val house = mutableStateOf<com.immortal.launcher.hub.HouseView?>(null)
-  private val forecast = mutableStateOf(false)
-  private val calling = mutableStateOf<com.immortal.launcher.hub.HubPerson?>(null)
+  private var skin: Skin? = null
+  private var home by mutableStateOf<SkinHome?>(null)
 
-  // Pressing Home always lands on the hub, never on a grid left open.
+  /** Takes up the chosen skin, here and again on the way back from settings. */
+  private fun applySkin() {
+    val chosen = Skins.current(this)
+    if (chosen === skin) return
+    skin = chosen
+    home = chosen.home(this) { launchStockHome() }
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    showApps.value = false
-    house.value = null
-    forecast.value = false
-    calling.value = null
+    home?.onHomePressed()
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -213,15 +213,10 @@ class HomeActivity : ComponentActivity() {
         runCatching { startActivity(Intent(this, HelpActivity::class.java)) }
       }
     }
+    applySkin()
     setContent {
       SampleAppTheme(darkTheme = true) {
-        HubHome(
-            showApps,
-            house,
-            forecast,
-            calling,
-            onCall = { launchStockHome() },
-            caller = com.immortal.launcher.hub.MetaCalls(this) { launchStockHome() }.takeIf { it.possible }) {
+        home?.Content {
         LauncherScreen(
             onLaunch = { cn ->
               runCatching {
@@ -275,6 +270,7 @@ class HomeActivity : ComponentActivity() {
     // allow the photo frame to resume its normal screensaver behaviour.
     DreamPolicy.clearBridge(this)
     com.immortal.launcher.hub.MetaCalls.stop()
+    applySkin()
     SettingsGuard.reaffirmScreensaver(this)
     // The user is back on the launcher: end the idle session and, inside the overnight window,
     // arm the touch-renewed "you have the device" session. SleepScheduler owns that policy.

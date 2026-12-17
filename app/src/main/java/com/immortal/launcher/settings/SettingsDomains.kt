@@ -14,6 +14,7 @@ import com.immortal.launcher.CalendarUrlEntryActivity
 import com.immortal.launcher.SunriseConfig
 import com.immortal.launcher.SunriseScheduler
 import com.immortal.launcher.ChimeConfig
+import com.immortal.launcher.ClassicSkin
 import com.immortal.launcher.ChimeScheduler
 import com.immortal.launcher.DigitalClockConfig
 import com.immortal.launcher.WelcomeConfig
@@ -36,6 +37,7 @@ import com.immortal.launcher.MultiRoomService
 import com.immortal.launcher.NavControl
 import com.immortal.launcher.QuickBar
 import com.immortal.launcher.QuickBarConfig
+import com.immortal.launcher.Skins
 import com.immortal.launcher.Weather
 import com.immortal.launcher.WeatherLocationActivity
 import com.immortal.launcher.ScreensaverConfig
@@ -563,6 +565,16 @@ object SettingsDomains {
           specs =
               listOf(
                   EnumSpec(
+                      "skin",
+                      "Look",
+                      get = { it.skin },
+                      set = ImmortalSettings::setSkin,
+                      options = Skins.all.map { it.id to it.label },
+                      coerce = oneOf(*Skins.all.map { it.id }.toTypedArray()),
+                      help =
+                          "Hub shows your home at a glance. Classic is Immortal's app grid, with " +
+                              "folders and widgets. Nothing is lost by changing."),
+                  EnumSpec(
                       "weatherUnit",
                       "Temperature unit",
                       get = { it.weatherUnit },
@@ -594,7 +606,8 @@ object SettingsDomains {
                               ImmortalSettings.SIZE_LARGE to "Large",
                               ImmortalSettings.SIZE_XL to "XL"),
                       coerce = oneOf(ImmortalSettings.SIZE_STANDARD, ImmortalSettings.SIZE_LARGE, ImmortalSettings.SIZE_XL),
-                      help = "Large is closer to the stock Portal launcher."),
+                      help = "Large is closer to the stock Portal launcher.",
+                      visible = { _, s -> s.skin == ClassicSkin.id }),
                   EnumSpec(
                       "weatherWidget",
                       "Weather widget",
@@ -606,7 +619,8 @@ object SettingsDomains {
                               ImmortalSettings.WIDGET_HOURLY to "Hourly",
                               ImmortalSettings.WIDGET_DAILY to "Daily"),
                       coerce = oneOf(ImmortalSettings.WIDGET_OFF, ImmortalSettings.WIDGET_HOURLY, ImmortalSettings.WIDGET_DAILY),
-                      help = "Show a forecast below your apps. Off by default."),
+                      help = "Show a forecast below your apps. Off by default.",
+                      visible = { _, s -> s.skin == ClassicSkin.id }),
                   EnumSpec(
                       "clockFormat",
                       "Clock",
@@ -626,7 +640,8 @@ object SettingsDomains {
                       get = { it.showMiniPlayer },
                       set = ImmortalSettings::setShowMiniPlayer,
                       help =
-                          "Show the current track, cover art and controls in the header while music is playing."),
+                          "Show the current track, cover art and controls in the header while music is playing.",
+                      visible = { _, s -> s.skin == ClassicSkin.id }),
                   BoolSpec(
                       "hideStatusBar",
                       "Hide status bar",
@@ -640,7 +655,8 @@ object SettingsDomains {
                       get = { it.constrainPageWidth },
                       set = ImmortalSettings::setConstrainPageWidth,
                       help =
-                          "Cap the home screen width on large landscape displays instead of filling the whole panel. Off by default."),
+                          "Cap the home screen width on large landscape displays instead of filling the whole panel. Off by default.",
+                      visible = { _, s -> s.skin == ClassicSkin.id }),
                   BoolSpec(
                       "portalPresence",
                       "Use the Portal's own detector",
@@ -736,6 +752,7 @@ object SettingsDomains {
               mapOf(
                   "weatherUnit" to "Weather",
                   "weatherWidget" to "Weather",
+                  "skin" to "Home screen",
                   "tileSize" to "Home screen",
                   "showMiniPlayer" to "Home screen",
                   "hideStatusBar" to "Home screen",

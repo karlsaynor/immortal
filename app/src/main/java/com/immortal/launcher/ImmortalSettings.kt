@@ -62,7 +62,13 @@ object ImmortalSettings {
           KEY_ACTION_BACK,
       )
 
+  /** The id of the chosen [Skin]. */
+  fun skin(c: Context): String = prefs(c).getString("skin", null) ?: Skins.default.id
+
+  fun setSkin(c: Context, id: String) = prefs(c).edit().putString("skin", id).apply()
+
   data class Settings(
+      val skin: String = Skins.default.id,
       val weatherUnit: String = UNIT_AUTO,
       val tileSize: String = SIZE_STANDARD,
       val weatherWidget: String = WIDGET_OFF,
@@ -115,6 +121,7 @@ object ImmortalSettings {
   fun load(context: Context): Settings {
     val p = prefs(context)
     return Settings(
+        skin = skin(context),
         weatherUnit = p.getString("weather_unit", UNIT_AUTO) ?: UNIT_AUTO,
         tileSize = p.getString("tile_size", SIZE_STANDARD) ?: SIZE_STANDARD,
         weatherWidget = p.getString("weather_widget", WIDGET_OFF) ?: WIDGET_OFF,

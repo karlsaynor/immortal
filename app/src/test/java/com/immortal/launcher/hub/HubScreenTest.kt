@@ -161,29 +161,94 @@ class HubScreenTest {
   @Config(qualifiers = "w1280dp-h800dp-land-mdpi", fontScale = 1.3f)
   fun systemFontSize_doesNotBreakHome() = check("landscape-large-font", HubState(clock, true, rain, player))
 
+  /** The apps are looked up in the background. */
+  private fun appsAreUp() =
+      compose.waitUntil(5000) { runCatching { compose.onNodeWithText("Get more").assertIsDisplayed() }.isSuccess }
+
+  private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
   @Test
-  fun apps_opensTheGrid_andHomeOrBackLeaves() {
+  fun apps_andItsSettings_stayInTheDesign_andBackGoesOneStep() {
     HubCache.weather = rain.copy(fetchedAt = System.currentTimeMillis()) // no network in tests
-    val showApps = mutableStateOf(false)
-    compose.setContent { HubHome(showApps, onCall = {}) { Text("the grid") } }
-    compose.onNodeWithText("the grid").assertDoesNotExist()
+    compose.setContent { HubHome(mutableStateOf(null), onCall = {}) }
     compose.onNodeWithText("Apps").performClick()
-    compose.onNodeWithText("the grid").assertIsDisplayed()
-    compose.onNodeWithText("Home").performClick()
-    compose.onNodeWithText("the grid").assertDoesNotExist()
+    appsAreUp()
+    compose.onNodeWithText("Settings").performClick()
+    compose.onNodeWithText("Photos and screensaver").assertIsDisplayed()
+    back()
+    appsAreUp()
+    back()
+    compose.onNodeWithText("Get more").assertDoesNotExist()
     compose.onNodeWithText("Apps").performClick()
-    compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-    compose.onNodeWithText("the grid").assertDoesNotExist()
+    compose.onNodeWithText("Settings").performClick()
+    compose.onNodeWithContentDescription("Home").performClick()
+    compose.onNodeWithText("Photos and screensaver").assertDoesNotExist()
     compose.onNodeWithText("Apps").assertIsDisplayed()
   }
 
   @Test
-  fun aRingingTimer_bringsUpTheGrid_whichCanSilenceIt() {
+  fun aRingingTimer_isStoppedInTheDesign() {
     HubCache.weather = rain.copy(fetchedAt = System.currentTimeMillis())
-    compose.setContent { HubHome(mutableStateOf(false), onCall = {}) { Text("the grid") } }
+    compose.setContent { HubHome(mutableStateOf(null), onCall = {}) }
     compose.runOnUiThread { TimerStore.markRinging(compose.activity) }
-    compose.onNodeWithText("the grid").assertIsDisplayed()
-    compose.onNodeWithText("Home").assertDoesNotExist()
+    compose.onNodeWithText("Time’s up").assertIsDisplayed()
+    compose.onNodeWithContentDescription("Stop the timer").performClick()
+    compose.onNodeWithText("Time’s up").assertDoesNotExist()
+    assertEquals(false, TimerStore.load(compose.activity).ringing)
+  }
+
+  private val apps =
+      listOf("Aurora Store", "Chromium", "Photo Booth", "Recipes", "Spotify", "A very long name for an app", "Installer")
+          .mapIndexed { i, name ->
+            val icon = Bitmap.createBitmap(168, 168, Bitmap.Config.ARGB_8888)
+            icon.eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(i * 50f, 0.6f, 0.7f)))
+            HubApp("app$i", name, icon.asImageBitmap(), removable = i != 1)
+          }
+
+  private fun apps(name: String, light: Boolean, view: AppsView = AppsView()) =
+      check(name) { AppsScreen(AppsState(light, apps, setOf("app6")), AppsActions(), view) }
+
+  @Test fun apps_landscape() = apps("apps-landscape", true)
+
+  @Test fun apps_settings() = apps("apps-settings", true, AppsView(settings = true))
+
+  @Test fun apps_sheet() = apps("apps-sheet", false, AppsView(app = "app4"))
+
+  @Test fun timeUp() = check("apps-time-up") { TimeUp(true) {} }
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun apps_portrait() = apps("apps-portrait", false, AppsView(showHidden = true))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun apps_portraitSettings() = apps("apps-portrait-settings", false, AppsView(settings = true))
+
+  @Test
+  fun apps_open_hide_andRemove() {
+    val done = mutableListOf<String>()
+    compose.setContent {
+      AppsScreen(
+          AppsState(true, apps, setOf("app6")),
+          AppsActions(
+              onOpen = { done += "open ${it.name}" },
+              onHide = { app, hide -> done += "${if (hide) "hide" else "show"} ${app.name}" },
+              onRemove = { done += "remove ${it.name}" },
+              onMore = { done += "more" }))
+    }
+    compose.onNodeWithText("Spotify").performClick()
+    compose.onNodeWithText("Get more").performClick()
+    compose.onNodeWithText("Installer").assertDoesNotExist()
+    compose.onNodeWithText("Show 1 hidden").performScrollTo().performClick()
+    compose.onNodeWithText("Installer").performScrollTo().performTouchInput { longClick() }
+    compose.onNodeWithText("Show in Apps").performClick()
+    compose.onNodeWithContentDescription("Close").performClick()
+    compose.onNodeWithText("Chromium").performScrollTo().performTouchInput { longClick() }
+    compose.onNodeWithText("Remove").assertDoesNotExist() // part of the Portal
+    compose.onNodeWithContentDescription("Close").performClick()
+    compose.onNodeWithText("Spotify").performTouchInput { longClick() }
+    compose.onNodeWithText("Remove").performClick()
+    assertEquals(listOf("open Spotify", "more", "show Installer", "remove Spotify"), done)
   }
 
   @Test
@@ -432,7 +497,7 @@ class HubScreenTest {
   @Test
   fun tappingTheWeather_opensIt_andHomeOrBackLeaves() {
     HubCache.weather = forecast(61, true)
-    compose.setContent { HubHome(mutableStateOf(false), onCall = {}) { Text("the grid") } }
+    compose.setContent { HubHome(mutableStateOf(null), onCall = {}) }
     fun open() = compose.onNodeWithContentDescription("Weather.", substring = true).performClick()
     open()
     compose.onNodeWithText("Humidity").assertIsDisplayed()

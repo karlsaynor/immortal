@@ -51,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.immortal.launcher.MediaArt
 import com.immortal.launcher.NowPlayingHub
+import com.immortal.launcher.TimerAlarm
 import com.immortal.launcher.TimerStore
 import com.immortal.launcher.Weather
 import java.net.HttpURLConnection
@@ -86,7 +87,9 @@ interface Caller {
 }
 
 private sealed interface Showing {
-  object Apps : Showing
+  class Apps(val view: AppsView) : Showing
+
+  object TimeUp : Showing
 
   object Home : Showing
 
@@ -96,22 +99,20 @@ private sealed interface Showing {
 }
 
 /**
- * The hub in front of Immortal's own launcher. Home is [HubScreen]; "Apps" opens [apps], which is
- * upstream's grid unchanged, [house] holds the open [HouseScreen] and [forecast] is whether the
+ * The hub in front of Immortal's own launcher. Home is [HubScreen]; [apps] holds the open [AppsScreen],
+ * [house] holds the open [HouseScreen] and [forecast] is whether the
  * [WeatherScreen] is. [calling] is who to ask about calling. The Home button clears them all.
  */
 @Composable
 fun HubHome(
-    showApps: MutableState<Boolean>,
+    apps: MutableState<AppsView?>,
     house: MutableState<HouseView?> = remember { mutableStateOf(null) },
     forecast: MutableState<Boolean> = remember { mutableStateOf(false) },
     calling: MutableState<HubPerson?> = remember { mutableStateOf(null) },
     onCall: () -> Unit = {},
     caller: Caller? = null,
-    apps: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
-  // Only upstream's grid can silence a ringing timer, so it takes over until that is done.
   val ringing by
       produceState(TimerStore.load(context).ringing) {
         val listener = { value = TimerStore.load(context).ringing }
@@ -126,7 +127,8 @@ fun HubHome(
   val fresh = weather?.takeIf { it.isFresh(now) }
   val showing =
       when {
-        showApps.value || ringing -> Showing.Apps
+        ringing -> Showing.TimeUp
+        apps.value != null -> Showing.Apps(apps.value!!)
         house.value != null -> Showing.AllDevices(house.value!!)
         forecast.value -> Showing.Forecast
         else -> Showing.Home
@@ -143,7 +145,8 @@ fun HubHome(
       label = "screen",
       contentKey = { it.javaClass }) { screen ->
         when (screen) {
-          Showing.Apps -> Apps(ringing, { showApps.value = false }, apps)
+          Showing.TimeUp -> TimeUp(light) { TimerStore.stopRinging(context); TimerAlarm.stop(context) }
+          is Showing.Apps -> Apps(light, screen.view, { apps.value = null })
           is Showing.AllDevices -> House(screen.view, hub, devices, light) { house.value = null }
           Showing.Forecast -> {
             BackHandler { forecast.value = false }
@@ -176,7 +179,7 @@ fun HubHome(
                     onFindPeople = { caller?.findPeople(light) },
                     onMeeting = { Meetings.open(context) },
                     onWeather = { forecast.value = true },
-                    onApps = { showApps.value = true },
+                    onApps = { apps.value = AppsView() },
                     onDevice = { hub.value?.press(it.id) },
                     onDeviceHeld = { house.value = HouseView(device = it.id) },
                     onHouse = { house.value = HouseView() },
@@ -186,21 +189,6 @@ fun HubHome(
           }
         }
       }
-}
-
-@Composable
-private fun Apps(ringing: Boolean, onClose: () -> Unit, apps: @Composable () -> Unit) {
-    BackHandler(onBack = onClose)
-    Column(Modifier.fillMaxSize().background(HubDark.surface)) {
-      Box(Modifier.weight(1f)) { apps() }
-      if (!ringing) {
-        CompositionLocalProvider(LocalHubColours provides HubDark) {
-          Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), Alignment.Center) {
-            Pill("Home", HubIcon.Home, onPress = onClose)
-          }
-        }
-      }
-    }
 }
 
 @Composable

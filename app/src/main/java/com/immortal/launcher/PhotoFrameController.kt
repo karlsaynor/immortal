@@ -256,6 +256,7 @@ class PhotoFrameController(
 
   // The hub's layer over the photos (hub/PhotoControls.kt): a tap brings its controls instead of
   // leaving. Absent for the night clock, a web page and a face preview, where a tap still leaves.
+  private val ownLook = Skins.current(context).photoControls
   internal var controls: PhotoControls? = null
     private set
   private val hiddenPhotos by lazy { HiddenPhotos(context) }
@@ -314,7 +315,7 @@ class PhotoFrameController(
     // Caching off? Reclaim any space a previous "on" session left behind (best-effort, off-thread).
     if (!settings.cacheEnabled) Thread { MediaCache.purge(context) }.start()
     val source = PhotoFrameSource.from(settings, allowWebPage = faceOverride == null)
-    if (faceOverride == null && source !is PhotoFrameSource.WebPage) addControls()
+    if (ownLook && faceOverride == null && source !is PhotoFrameSource.WebPage) addControls()
     applyFit()
     refreshCalendar.run()
     calendarTick.run()
@@ -625,7 +626,7 @@ class PhotoFrameController(
 
   /** "Whole photo" without the blurred surround puts photos on a mount, two together where there is room. */
   private val mounts
-    get() = settings.fit == ScreensaverConfig.FIT_FIT && !settings.blurBackground
+    get() = ownLook && settings.fit == ScreensaverConfig.FIT_FIT && !settings.blurBackground
 
   private fun present(photos: List<Bitmap>) {
     onShow = photos
