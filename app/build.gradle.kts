@@ -101,6 +101,8 @@ android {
     // "not mocked" for android.util.Log, which would otherwise put every logging path
     // (e.g. FleetHttpServer's connection-error handling) out of reach of a JVM test.
     unitTests.isReturnDefaultValues = true
+    // HubScreenTest lays the hub out with the real font and icons.
+    unitTests.isIncludeAndroidResources = true
   }
 }
 
@@ -142,4 +144,9 @@ dependencies {
   // Robolectric (no instrumented android-all for compileSdk 36 / AGP 9 yet). The Context is only
   // passed through to setters, so a mock that's never dereferenced is enough.
   testImplementation("org.mockito:mockito-core:5.11.0")
+  // Real layout and drawing off-device, for the hub's home screen only.
+  testImplementation("org.robolectric:robolectric:4.16")
+  testImplementation(platform(libs.androidx.compose.bom))
+  testImplementation(libs.androidx.compose.ui.test.junit4)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

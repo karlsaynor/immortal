@@ -138,6 +138,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.immortal.launcher.hub.HubHome
 import com.immortal.launcher.ui.theme.SampleAppTheme
 import java.net.HttpURLConnection
 import java.net.URL
@@ -188,6 +189,15 @@ private const val HOME_APP_WIDGET_HOST_ID = 0x4611
  * touch targets, landscape.
  */
 class HomeActivity : ComponentActivity() {
+  /** Whether the app grid is open over the hub's home screen. */
+  private val showApps = mutableStateOf(false)
+
+  // Pressing Home always lands on the hub, never on a grid left open.
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    showApps.value = false
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enterImmersive()
@@ -199,6 +209,7 @@ class HomeActivity : ComponentActivity() {
     }
     setContent {
       SampleAppTheme(darkTheme = true) {
+        HubHome(showApps, onCall = { launchStockHome() }) {
         LauncherScreen(
             onLaunch = { cn ->
               runCatching {
@@ -231,6 +242,7 @@ class HomeActivity : ComponentActivity() {
               }
             },
         )
+        }
       }
     }
   }

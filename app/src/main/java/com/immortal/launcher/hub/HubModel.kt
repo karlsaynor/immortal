@@ -1,0 +1,188 @@
+/*
+ * Copyright (c) 2026 Starbright Lab.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+package com.immortal.launcher.hub
+
+import com.immortal.launcher.NowPlayingState
+import com.immortal.launcher.PlaybackState
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import org.json.JSONObject
+
+// The rules behind the hub's home screen, kept free of Android UI so they are unit-tested.
+
+/** The design is drawn at 1280x800 (or 800x1280); everything scales together from there. */
+internal fun designScale(width: Float, height: Float): Float =
+    min(max(width, height) / 1280f, min(width, height) / 800f)
+
+// --- clock -------------------------------------------------------------------
+
+data class ClockText(val hour: String, val minute: String, val day: String, val date: String)
+
+/** Always 24-hour and British English, whatever the Portal's own language is set to. */
+internal fun clockText(now: Long): ClockText {
+  val parts = SimpleDateFormat("HH|mm|EEEE|d MMMM", Locale.UK).format(Date(now)).split('|')
+  return ClockText(parts[0], parts[1], parts[2], parts[3])
+}
+
+internal fun minuteOfDay(now: Long): Int =
+    Calendar.getInstance().run {
+      timeInMillis = now
+      get(Calendar.HOUR_OF_DAY) * 60 + get(Calendar.MINUTE)
+    }
+
+/** Light from sunrise until sunset, dark otherwise. All in minutes since midnight. */
+internal fun isLight(minute: Int, sunrise: Int, sunset: Int): Boolean = minute in sunrise until sunset
+
+// --- weather -----------------------------------------------------------------
+
+data class HubWeather(
+    val temp: Int,
+    val high: Int,
+    val low: Int,
+    val code: Int,
+    val day: Boolean,
+    val sunrise: Int,
+    val sunset: Int,
+    val fetchedAt: Long,
+) {
+  val condition: String
+    get() = condition(code, day)
+
+  val range: String
+    get() = "High $high°, low $low°"
+
+  fun isFresh(now: Long): Boolean = now - fetchedAt < 3 * 3_600_000L
+}
+
+/** One request for everything Home shows. Celsius by design, not by locale. */
+internal fun weatherUrl(lat: Double, lon: Double): String =
+    "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+        "&current=temperature_2m,weather_code,is_day" +
+        "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset" +
+        "&forecast_days=1&temperature_unit=celsius&timezone=auto"
+
+internal fun parseWeather(json: String, now: Long): HubWeather {
+  val root = JSONObject(json)
+  val current = root.getJSONObject("current")
+  val daily = root.getJSONObject("daily")
+  fun degrees(key: String) = daily.getJSONArray(key).getDouble(0).roundToInt()
+  // Local times such as "2026-12-17T08:01".
+  fun minutes(key: String): Int {
+    val (h, m) = daily.getJSONArray(key).getString(0).substringAfter('T').split(':')
+    return h.toInt() * 60 + m.toInt()
+  }
+  return HubWeather(
+      temp = current.getDouble("temperature_2m").roundToInt(),
+      high = degrees("temperature_2m_max"),
+      low = degrees("temperature_2m_min"),
+      code = current.getInt("weather_code"),
+      day = current.getInt("is_day") == 1,
+      sunrise = minutes("sunrise"),
+      sunset = minutes("sunset"),
+      fetchedAt = now)
+}
+
+/** Words for an Open-Meteo weather code. */
+internal fun condition(code: Int, day: Boolean): String =
+    when (code) {
+      0 -> if (day) "Sunny" else "Clear"
+      1 -> if (day) "Mostly sunny" else "Mostly clear"
+      2 -> "Partly cloudy"
+      3 -> "Cloudy"
+      45, 48 -> "Fog"
+      51, 53, 55 -> "Drizzle"
+      56, 57, 66, 67 -> "Freezing rain"
+      61 -> "Light rain"
+      63 -> "Rain"
+      65 -> "Heavy rain"
+      71 -> "Light snow"
+      73, 77 -> "Snow"
+      75 -> "Heavy snow"
+      80 -> "Light showers"
+      81 -> "Showers"
+      82 -> "Heavy showers"
+      85, 86 -> "Snow showers"
+      95 -> "Thunderstorm"
+      96, 99 -> "Hail storm"
+      else -> "Unknown"
+    }
+
+internal fun weatherIcon(code: Int, day: Boolean): HubIcon =
+    when (code) {
+      0 -> if (day) HubIcon.Sun else HubIcon.Moon
+      1, 2 -> if (day) HubIcon.SunCloud else HubIcon.MoonCloud
+      45, 48 -> HubIcon.Fog
+      in 51..67, in 80..82, in 95..99 -> HubIcon.Rain
+      in 71..77, 85, 86 -> HubIcon.Snow
+      else -> HubIcon.Cloud
+    }
+
+// --- music -------------------------------------------------------------------
+
+/** A track, plus when we heard about it, so progress and "recently paused" can be worked out. */
+data class HubPlayer(val track: NowPlayingState, val heardAt: Long, val pausedAt: Long?) {
+  val playing: Boolean
+    get() = track.state == PlaybackState.PLAYING
+
+  /** Playing, or paused within the last ten minutes. Times are elapsed realtime. */
+  fun visibleAt(now: Long): Boolean = pausedAt == null || now - pausedAt < PAUSED_FOR_MS
+
+  fun progressAt(now: Long): Float {
+    if (track.durationMs <= 0) return 0f
+    val at = track.positionMs + if (playing) now - heardAt else 0
+    return (at / track.durationMs.toFloat()).coerceIn(0f, 1f)
+  }
+
+  companion object {
+    const val PAUSED_FOR_MS = 10 * 60_000L
+  }
+}
+
+internal fun playerAfter(before: HubPlayer?, track: NowPlayingState?, now: Long): HubPlayer? {
+  if (track == null || !track.active) return null
+  val paused = track.state == PlaybackState.PAUSED
+  return HubPlayer(track, now, pausedAt = if (paused) before?.pausedAt ?: now else null)
+}
+
+internal fun playerSource(playing: Boolean, app: String?): String =
+    (if (playing) app ?: "Music" else "Paused") + " on this Portal"
+
+// --- devices -----------------------------------------------------------------
+
+enum class DeviceState {
+  ON,
+  OFF,
+  OFFLINE,
+}
+
+/** A light or plug. While [changing], [state] is the one being moved to. */
+data class HubDevice(
+    val id: String,
+    val name: String,
+    val icon: HubIcon,
+    val state: DeviceState,
+    val level: Int? = null,
+    val changing: Boolean = false,
+) {
+  val label: String
+    get() =
+        when (state) {
+          DeviceState.ON ->
+              if (changing) "Turning on…" else if (level != null) "On, $level%" else "On"
+          DeviceState.OFF -> if (changing) "Turning off…" else "Off"
+          DeviceState.OFFLINE -> if (changing) "Trying…" else "Offline"
+        }
+}
+
+internal fun devicesSummary(devices: List<HubDevice>): String =
+    devices.count { it.state == DeviceState.ON }.let { if (it == 0) "All off" else "$it on" }
