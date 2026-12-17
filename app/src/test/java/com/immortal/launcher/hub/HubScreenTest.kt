@@ -251,6 +251,15 @@ class HubScreenTest {
   }
 
   @Test
+  fun landscape_meeting() =
+      check("landscape-meeting", HubState(clock, true, rain, player, house, "5 on", people, "Teams"))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_meeting() =
+      check("portrait-meeting", HubState(clock, false, rain, player, house, "5 on", people.take(3), "Meet"))
+
+  @Test
   fun callingSomeone_asksVideoOrAudio() {
     val done = mutableListOf<String>()
     compose.setContent {
@@ -269,12 +278,12 @@ class HubScreenTest {
 
   @Test
   fun landscape_calling() =
-      check("landscape-calling", HubState(clock, true, rain, player, house, "5 on", people, people[0]))
+      check("landscape-calling", HubState(clock, true, rain, player, house, "5 on", people, calling = people[0]))
 
   @Test
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
   fun portrait_calling() =
-      check("portrait-calling", HubState(clock, false, rain, player, house, "5 on", people, people[4]))
+      check("portrait-calling", HubState(clock, false, rain, player, house, "5 on", people, calling = people[4]))
 
   /** Drawn without a window, where it would swell for ever. */
   private fun cover(name: String, light: Boolean, initial: String?) {

@@ -163,6 +163,7 @@ fun HubHome(
                     devices = (if (hub.looked) devices.orEmpty() else devices)?.let(::onHome),
                     house = devices?.ifEmpty { null }?.let(::devicesSummary),
                     people = people?.let(::people),
+                    meeting = remember { Meetings.latest(context) }.collectAsState().value?.service,
                     calling = calling.value),
                 HubActions(
                     onCall = { caller?.open() ?: onCall() },
@@ -173,6 +174,7 @@ fun HubHome(
                     },
                     onNotRinging = { calling.value = null },
                     onFindPeople = { caller?.findPeople(light) },
+                    onMeeting = { Meetings.open(context) },
                     onWeather = { forecast.value = true },
                     onApps = { showApps.value = true },
                     onDevice = { hub.value?.press(it.id) },

@@ -106,6 +106,8 @@ data class HubState(
     val house: String? = null,
     /** Favourites to call in one tap. Null where calls cannot be made this way. */
     val people: List<HubPerson>? = null,
+    /** Whose meeting can be joined, Teams or Meet, from a link sent today. */
+    val meeting: String? = null,
     /** Who is about to be called, while asking whether by video. */
     val calling: HubPerson? = null,
 )
@@ -117,6 +119,7 @@ data class HubActions(
     val onNotRinging: () -> Unit = {},
     /** Asks Meta's Home who the favourites are. */
     val onFindPeople: () -> Unit = {},
+    val onMeeting: () -> Unit = {},
     val onWeather: () -> Unit = {},
     val onApps: () -> Unit = {},
     val onDevice: (HubDevice) -> Unit = {},
@@ -177,6 +180,9 @@ private fun Landscape(state: HubState, actions: HubActions) {
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.people.isNullOrEmpty()) Pill("Call", HubIcon.Phone, onPress = actions.onCall)
             else CallAnyone(actions.onCall)
+            state.meeting?.let {
+              Pill(it, HubIcon.Video, "Join the $it meeting", onPress = actions.onMeeting)
+            }
             People(state.people, actions, 26.dp, Modifier.weight(1f)) { p, onPress ->
               if (p != null) PersonName(p, onPress) else MorePeople(state.people.isNullOrEmpty(), onPress)
             }
@@ -220,6 +226,9 @@ private fun Portrait(state: HubState, actions: HubActions) {
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             if (state.people.isNullOrEmpty()) Shortcut("Call", HubIcon.Phone, actions.onCall)
+            state.meeting?.let {
+              Shortcut(it, HubIcon.Video, actions.onMeeting, "Join the $it meeting")
+            }
             People(state.people, actions, 12.dp, Modifier.weight(1f)) { p, onPress ->
               if (p != null) PersonShortcut(p, onPress)
               else if (!state.people.isNullOrEmpty())

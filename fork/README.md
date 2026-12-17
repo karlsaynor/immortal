@@ -24,6 +24,11 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
   the app's private storage.
 - **After a call**, however it began, Home comes straight back, under the same cover. `AfterCall` goes by which app is
   in front and whether a call has the sound, and never reads the call screen.
+- **Teams and Google Meet**, joined as a guest in the Portal's own web engine (`hub/MeetingActivity.kt`), which
+  passes for desktop Chrome, as Meet offers Android only its app. `provisioning/send_meeting.py` sends a
+  link, or a whole invitation, from a computer over Wi-Fi to `/remote/meeting`; run it once with `--pair` and the Portal
+  plugged in. Its key opens meetings and nothing else, and only Teams and Meet links are taken. The last
+  meeting stays on Home for 12 hours. Leaving the window ends the meeting, so the camera is never on unseen.
 - **Weather** (`hub/WeatherScreen.kt`) opens by tapping the weather on Home. Open-Meteo, Celsius, mph.
 - **Photo frame**: Meta's Home makes itself the screensaver when it opens; `SettingsGuard.watchScreensaver`
   takes it back at once.

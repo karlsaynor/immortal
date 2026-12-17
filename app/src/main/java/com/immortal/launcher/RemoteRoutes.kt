@@ -10,6 +10,9 @@ package com.immortal.launcher
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import com.immortal.launcher.hub.MeetingKey
+import com.immortal.launcher.hub.Meetings
+import com.immortal.launcher.hub.meetingLink
 import com.immortal.launcher.settings.SettingsRegistry
 import kotlin.concurrent.thread
 import org.json.JSONArray
@@ -51,6 +54,7 @@ class RemoteRoutes(private val context: Context) {
         "/remote/volume" -> authed(req) { volume(req) }
         "/remote/key" -> authed(req) { key(req) }
         "/remote/launch" -> authed(req) { launch(req) }
+        "/remote/meeting" -> requireMethod("POST", req) { meeting(req) }
         "/remote/text" -> authed(req) { text(req) }
         "/remote/cursor" -> authed(req) { cursor(req) }
         "/remote/tap" -> authed(req) { tap() }
@@ -207,6 +211,21 @@ class RemoteRoutes(private val context: Context) {
             }
             .getOrDefault(false)
     return json(if (ok) 200 else 500, JSONObject().put("ok", ok).put("action", "screensaver"))
+  }
+
+  /**
+   * Join a Teams or Google Meet meeting: `{"text":"…"}`, the link or an invitation holding it. With
+   * `"later":true` it only waits on Home. Anything but a meeting link is refused.
+   */
+  private fun meeting(req: FleetHttpServer.Request): FleetHttpServer.Response {
+    if (!MeetingKey.accepts(context, bearer(req.header("authorization"))) && !authorized(req)) {
+      return json(401, err("unauthorized"))
+    }
+    val body = parseJson(req.bodyText()) ?: return json(400, err("bad_json"))
+    val link = meetingLink(body.optString("text")) ?: return json(400, err("not_a_meeting_link"))
+    Meetings.keep(context, link)
+    val opened = !body.optBoolean("later") && runCatching { Meetings.open(context) }.isSuccess
+    return json(200, ok().put("service", link.service).put("opened", opened))
   }
 
   private fun launch(req: FleetHttpServer.Request): FleetHttpServer.Response {

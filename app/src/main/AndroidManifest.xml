@@ -172,6 +172,16 @@
             android:launchMode="singleTask"
             android:theme="@style/Theme.SampleApp" />
 
+        <!-- A Teams or Meet meeting in the web engine, opened by a link sent over the home network. -->
+        <activity
+            android:name=".hub.MeetingActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.immortal.launcher.meeting"
+            android:theme="@style/Theme.SampleApp" />
+
         <!-- Screensaver settings (source folder/USB, fit, interval, …), opened from
              the Screensaver tile in the launcher's Settings folder. -->
         <activity

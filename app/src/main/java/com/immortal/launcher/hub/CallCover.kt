@@ -54,7 +54,7 @@ internal object CallCover {
     if (atOnce && view?.tag == title && view?.alpha == 1f) return
     remove()
     val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    val cover = build(service, title, line, initial, if (light) HubLight else HubDark, onCancel)
+    val cover = build(service, title, line, initial, if (light) HubLight else HubDark, onCancel = onCancel)
     val params =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -108,6 +108,7 @@ internal object CallCover {
       line: String,
       initial: String?,
       c: HubColours,
+      button: String = "Cancel",
       onCancel: (() -> Unit)?,
   ): View {
     val screen = context.resources.displayMetrics
@@ -146,7 +147,7 @@ internal object CallCover {
       if (line.isNotEmpty()) add(words(line, 26, 400, c.inkMuted), wrap, wrap, 12)
       if (onCancel == null) return@apply
       val cancel =
-          words("Cancel", 26, 500, c.ink).apply {
+          words(button, 26, 500, c.ink).apply {
             setPadding(px(48), 0, px(48), 0)
             background =
                 RippleDrawable(
