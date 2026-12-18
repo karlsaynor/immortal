@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import com.immortal.launcher.PhotoFramePreviewActivity
 import com.immortal.launcher.TimerStore
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -42,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -160,6 +162,37 @@ class HubScreenTest : HubPictures() {
     compose.onNodeWithText("Photos and screensaver").assertDoesNotExist()
     compose.onNodeWithText("Apps").assertIsDisplayed()
   }
+
+  // --- night clock -------------------------------------------------------------
+
+  private fun pressingTheMoon_asksForTheNightClock() {
+    var night = 0
+    compose.setContent { HubScreen(HubState(clock, false, rain, player), HubActions(onNight = { night++ })) }
+    compose.onNodeWithContentDescription("Night clock").assertIsDisplayed().performClick()
+    assertEquals(1, night)
+  }
+
+  @Test fun theMoon_asksForTheNightClock_landscape() = pressingTheMoon_asksForTheNightClock()
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun theMoon_asksForTheNightClock_portrait() = pressingTheMoon_asksForTheNightClock()
+
+  @Test
+  fun theMoon_opensTheRedNightClock_straightAway() {
+    HubCache.weather = rain.copy(fetchedAt = System.currentTimeMillis()) // no network in tests
+    compose.setContent { HubHome(mutableStateOf(null), onCall = {}) }
+    compose.onNodeWithContentDescription("Night clock").performClick()
+    val started = Shadows.shadowOf(compose.activity).nextStartedActivity
+    assertEquals(PhotoFramePreviewActivity::class.java.name, started.component?.className)
+    assertTrue(started.getBooleanExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, false))
+  }
+
+  @Test fun landscape_withTheMoon() = check("landscape-moon", HubState(clock, false, rain, player, devices, "5 on"))
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun portrait_withTheMoon() = check("portrait-moon", HubState(clock, false, rain, player, devices, "5 on"))
 
   @Test
   fun aRingingTimer_isStoppedInTheDesign() {

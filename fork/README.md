@@ -41,6 +41,7 @@ Changes on top of [starbrightlab/immortal](https://github.com/starbrightlab/immo
 - **Screensaver** (`hub/Saver.kt`): four clocks over the photos, and a dim red one on black for the night hours or
   a dark room. They are drawn in the same layer as the controls, in place of upstream's faces, which Classic keeps. The
   Portal Mini's light sensor counts in whole lux and reads 0 or 1 in the dark.
+  The small moon beside the date on Home opens the red clock at once; a tap hands back.
 - **Settings** (`hub/SettingsRows.kt`, `hub/SaverSettings.kt`): `SpecRows` draws any `SettingsDomain` in the hub's
   design, so a setting added upstream turns up by itself. Upstream's own settings screens take their colours from
   `SettingsColours.kt`: the hub's under Hub, and what they always were under Classic.

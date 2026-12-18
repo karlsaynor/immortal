@@ -122,6 +122,8 @@ data class HubActions(
     val onMeeting: () -> Unit = {},
     val onWeather: () -> Unit = {},
     val onApps: () -> Unit = {},
+    /** Straight to the dim red night clock, for a dark bedroom. */
+    val onNight: () -> Unit = {},
     val onDevice: (HubDevice) -> Unit = {},
     val onDeviceHeld: (HubDevice) -> Unit = {},
     val onHouse: () -> Unit = {},
@@ -158,7 +160,10 @@ private fun Landscape(state: HubState, actions: HubActions) {
           Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             val c = state.clock
             Label("${c.hour}:${c.minute}", 290, 0.8f, FontWeight.Light, spacing = -0.05f, modifier = Modifier.offset(x = (-14).dp))
-            Label("${c.day} ${c.date}", 40, 1.2f)
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+              Label("${c.day} ${c.date}", 40, 1.2f)
+              Moon(actions.onNight)
+            }
           }
           Swap(state.player, { it != null }, Alignment.TopEnd) { player ->
             if (player != null) {
@@ -210,9 +215,12 @@ private fun Portrait(state: HubState, actions: HubActions) {
                   Modifier.fillMaxHeight(),
                   verticalArrangement = Arrangement.SpaceBetween,
                   horizontalAlignment = Alignment.End) {
-                    Column(horizontalAlignment = Alignment.End) {
-                      Label(state.clock.day, 38, 1.2f)
-                      Label(state.clock.date, 38, 1.2f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                      Moon(actions.onNight)
+                      Column(horizontalAlignment = Alignment.End) {
+                        Label(state.clock.day, 38, 1.2f)
+                        Label(state.clock.date, 38, 1.2f)
+                      }
                     }
                     state.weather?.let {
                       WeatherColumn(
@@ -617,6 +625,25 @@ private fun Transport(
         }
     Skip("Next track", HubIcon.Next, actions.onNext)
   }
+}
+
+/** A small, quiet way to the night clock, beside the date. */
+@Composable
+private fun Moon(onPress: () -> Unit) {
+  val c = LocalHubColours.current
+  // Drawn small, but touched across the hub's usual 72.
+  Box(
+      Modifier.size(72.dp)
+          .press(CircleShape, onPress = onPress)
+          .semantics {
+            contentDescription = "Night clock"
+            role = Role.Button
+          },
+      contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).border(2.dp, c.outline, CircleShape), contentAlignment = Alignment.Center) {
+          HubGlyph(HubIcon.Moon, 28.dp, 1.6f, c.inkMuted)
+        }
+      }
 }
 
 @Composable

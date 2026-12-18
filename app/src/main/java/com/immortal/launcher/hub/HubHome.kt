@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.immortal.launcher.PhotoFramePreviewActivity
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -180,6 +181,11 @@ fun HubHome(
                     onMeeting = { Meetings.open(context) },
                     onWeather = { forecast.value = true },
                     onApps = { apps.value = AppsView() },
+                    onNight = {
+                      context.startActivity(
+                          Intent(context, PhotoFramePreviewActivity::class.java)
+                              .putExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, true))
+                    },
                     onDevice = { hub.value?.press(it.id) },
                     onDeviceHeld = { house.value = HouseView(device = it.id) },
                     onHouse = { house.value = HouseView() },
