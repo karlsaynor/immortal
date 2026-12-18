@@ -63,7 +63,7 @@ class HubScreenTest : HubPictures() {
   private val rain = HubWeather(9, 11, 6, 61, true, 481, 952, 0)
   private val widest = HubWeather(-10, -10, -12, 80, false, 481, 952, 0)
   private val player =
-      PlayerView("Slow Morning", "The Harbour Set", "Spotify on this Portal", true, 0.38f, null)
+      PlayerView("Slow Morning", "The Harbour Set", "Spotify", true, 0.38f, null)
   private val longPlayer =
       player.copy(
           title = "Symphony No. 5 in C-sharp minor: IV. Adagietto",

@@ -46,7 +46,7 @@ private const val UPRIGHT = "w800dp-h1280dp-port-mdpi"
 @Config(sdk = [34], application = Application::class, qualifiers = "w1280dp-h800dp-land-mdpi")
 class SaverTest : HubPictures() {
   private val rain = HubWeather(9, 11, 6, 61, true, 481, 952, 0)
-  private val player = PlayerView("Slow Morning", "The Harbour Set", "Spotify on this Portal", true, 0.38f, null)
+  private val player = PlayerView("Slow Morning", "The Harbour Set", "Spotify", true, 0.38f, null)
   private val look = SaverLook(ClockText("10", "24", "Thursday", "17 December"), true, rain, player)
 
   private fun hills(top: Int, bottom: Int) =

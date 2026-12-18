@@ -159,7 +159,8 @@ class PhotoFrameController(
   private lateinit var dashWeather: TextView
   private lateinit var dashEvent: TextView
   private lateinit var dashAlmanac: TextView
-  private var dashboardVisible = false
+  internal var dashboardVisible = false
+    private set
   // Weather string for the dashboard. The Face overlay fetches its own weather; this
   // small keyless fetch feeds the ambient-dashboard card so it stays self-contained.
   private var weatherText: String = ""
@@ -377,7 +378,8 @@ class PhotoFrameController(
 
     // Feed the ambient dashboard's weather, and schedule its cycle (first card after ~45s).
     refreshWeather.run()
-    if (settings.ambientDashboard) ui.postDelayed(dashboardCycle, 45_000L)
+    // The hub has clocks of its own, so its look leaves the old dashboard out.
+    if (settings.ambientDashboard && controls == null) ui.postDelayed(dashboardCycle, 45_000L)
 
     if (showWelcome && settings.welcomeEnabled) showWelcomeOverlay()
     play(source)

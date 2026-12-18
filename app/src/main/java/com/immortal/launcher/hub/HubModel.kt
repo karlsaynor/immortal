@@ -215,7 +215,7 @@ internal fun playerAfter(before: HubPlayer?, track: NowPlayingState?, now: Long)
 }
 
 internal fun playerSource(playing: Boolean, app: String?): String =
-    (if (playing) app ?: "Music" else "Paused") + " on this Portal"
+    if (playing) app ?: "Music" else "Paused"
 
 // --- devices -----------------------------------------------------------------
 

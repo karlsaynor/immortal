@@ -156,10 +156,10 @@ class HubModelTest {
   }
 
   @Test
-  fun player_saysWhereTheMusicIs() {
-    assertEquals("Spotify on this Portal", playerSource(playing = true, app = "Spotify"))
-    assertEquals("Paused on this Portal", playerSource(playing = false, app = "Spotify"))
-    assertEquals("Music on this Portal", playerSource(playing = true, app = null))
+  fun player_saysWhatIsPlaying_withoutClaimingThePortalPlaysIt() {
+    assertEquals("Spotify", playerSource(playing = true, app = "Spotify"))
+    assertEquals("Paused", playerSource(playing = false, app = "Spotify"))
+    assertEquals("Music", playerSource(playing = true, app = null))
   }
 
   @Test

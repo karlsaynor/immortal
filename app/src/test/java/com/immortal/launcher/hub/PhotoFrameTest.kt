@@ -154,6 +154,20 @@ class PhotoFrameTest {
   }
 
   @Test
+  fun theOldDashboard_neverCoversTheHubsOwnClock_evenWhenSwitchedOn() {
+    ScreensaverConfig.setAmbientDashboard(app, true)
+    try {
+      play(sunset, sea) {
+        // Its first card would come at 45 seconds, then every 90.
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(50))
+        assertFalse(frame.dashboardVisible)
+      }
+    } finally {
+      ScreensaverConfig.setAmbientDashboard(app, false)
+    }
+  }
+
+  @Test
   fun theControls_goByThemselves_butNotWhileBeingUsed() {
     fun pass(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
     val controls = PhotoControls(app, PhotoActions(), {}, {})
