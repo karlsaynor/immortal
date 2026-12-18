@@ -181,6 +181,54 @@ internal class RingTask(
   }
 }
 
+/**
+ * Opens Meta's own Contacts, which turns away every app but Meta's Home: so the Apps tab there, then
+ * the Contacts button on it. Stepped a few times a second while [CallCover] hides Meta's Home.
+ */
+internal class ContactsTask {
+  private var looks = 0
+  private var last: String? = null
+  private var lastAt = 0
+
+  fun step(home: CallScreen, front: String?): CallStep {
+    if (front == META_CARD) return CallStep.Done
+    if (++looks > MAX_LOOKS) return CallStep.NotFound
+    val buttons = home.buttons() ?: return CallStep.Wait
+    val next =
+        buttons.firstOrNull { it.substringBefore(',').trim() == "Contacts" }
+            ?: buttons.firstOrNull { it == "Apps" }
+            ?: return CallStep.Wait
+    // A button already pressed is given a moment to work before it is pressed again.
+    if (next == last && looks - lastAt < AGAIN) return CallStep.Wait
+    home.press(next)
+    last = next
+    lastAt = looks
+    return CallStep.Wait
+  }
+
+  private companion object {
+    const val MAX_LOOKS = 40
+    const val AGAIN = 6
+  }
+}
+
+/** Once Contacts is open: leaving it for Meta's Home means going back to ours; a call looks after itself. */
+internal class ContactsWatch {
+  private var looks = 0
+
+  fun step(front: String?): AfterStep =
+      when {
+        ++looks > MAX_LOOKS -> AfterStep.Stop
+        front == null || front == META_CARD -> AfterStep.Watch
+        front == META_HOME -> AfterStep.GoHome
+        else -> AfterStep.Stop
+      }
+
+  private companion object {
+    const val MAX_LOOKS = 3_600 // half an hour
+  }
+}
+
 internal enum class AfterStep {
   Watch,
   /** Cover the screen and go Home. */
@@ -254,6 +302,7 @@ internal object Calls {
   private val names = MutableStateFlow<List<String>?>(null)
   private var running: Runnable? = null
   private var after: Runnable? = null
+  private var watching: Runnable? = null
   /** Whether the cover is up to hide the end of a call, and so is not for Home to take down. */
   var leaving = false
     private set
@@ -275,6 +324,34 @@ internal object Calls {
       if (it == CallStep.Done) save(app, task.favourites)
       done(it)
     }
+  }
+
+  /** Follows on from opening Meta's Home: on to its Contacts, then back to ours when Contacts is left. */
+  fun contacts(done: (CallStep) -> Unit) {
+    val task = ContactsTask()
+    start({ task.step(MetaTabs(it), frontApp(it)) }) {
+      done(it)
+      if (it == CallStep.Done) watchContacts()
+    }
+  }
+
+  private fun watchContacts() {
+    val watch = ContactsWatch()
+    val next =
+        object : Runnable {
+          override fun run() {
+            val host = RemoteInput.host()
+            val step = host?.let { watch.step(frontApp(it)) } ?: AfterStep.Stop
+            if (step == AfterStep.GoHome) {
+              CallCover.show("", "", null, HubCache.light(), atOnce = true)
+              host?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+              CallCover.hide(after = 700)
+            }
+            if (step == AfterStep.Watch) main.postDelayed(this, AFTER_EVERY_MS * 3) else watching = null
+          }
+        }
+    watching = next
+    main.postDelayed(next, AFTER_EVERY_MS * 3)
   }
 
   fun ring(task: RingTask, done: (CallStep) -> Unit) =
@@ -330,6 +407,8 @@ internal object Calls {
   fun stop() {
     running?.let(main::removeCallbacks)
     running = null
+    watching?.let(main::removeCallbacks)
+    watching = null
   }
 
   /** Someone has asked for Meta's Home again, so it is not to be taken away from them. */
@@ -414,6 +493,30 @@ private class MetaHome(service: AccessibilityService) : CallScreen {
   }
 }
 
+/** Meta's Home by what its buttons say or are labelled, as its tabs carry words rather than descriptions. */
+private class MetaTabs(service: AccessibilityService) : CallScreen {
+  private val root = service.active(META_HOME)
+
+  private fun named() =
+      all(root)
+          .filter { it.isClickable && it.isVisibleToUser }
+          .mapNotNull { b ->
+            val said =
+                all(b) { !it.isClickable }
+                    .flatMap { sequenceOf(it.contentDescription, it.text) }
+                    .mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
+                    .firstOrNull()
+            said?.let { it to b }
+          }
+
+  override fun buttons() = root?.let { named().map { it.first }.toList() }
+
+  override fun press(button: String) =
+      named().firstOrNull { it.first == button }?.second?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+
+  override fun more() = false
+}
+
 /** Calls by way of Meta's Home, which [openHome] brings to the front. */
 class MetaCalls(private val context: Context, private val openHome: () -> Unit) : Caller {
   /** Only touchscreen Portals have a Home that can be opened and pressed like this. */
@@ -421,10 +524,13 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
       runCatching { context.packageManager.getPackageInfo(META_HOME, 0) }.isSuccess &&
           !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 
+  /** Meta's Contacts, with its Home hidden on the way; should that fail, its Home is left showing as before. */
   override fun open() {
     Calls.stop()
     Calls.stopAfter()
+    CallCover.show("Opening contacts", "", null, HubCache.light(), onCancel = ::goHome)
     openHome()
+    Calls.contacts { if (it == CallStep.Done) CallCover.hide(after = 300) else CallCover.hide() }
   }
 
   override fun ring(person: HubPerson, way: CallWay, light: Boolean) {
