@@ -203,4 +203,54 @@ class CalendarFeedTest {
     assertEquals(CalendarFeed.MAX_EVENTS, shown.size)
     assertEquals("event 1", shown.first().title)
   }
+
+  // --- Outlook's way of writing things -------------------------------------------------
+
+  private fun utc(y: Int, m: Int, d: Int, h: Int, min: Int = 0): Long =
+      Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(y, m, d, h, min) }.timeInMillis
+
+  private fun cal(vararg events: String) =
+      "BEGIN:VCALENDAR\r\n" + events.joinToString("") { "BEGIN:VEVENT\r\n$it\r\nEND:VEVENT\r\n" } + "END:VCALENDAR\r\n"
+
+  @Test
+  fun windowsZoneNames_readAsTheirPlaces() {
+    // 10:00 in London in summer is 09:00 UTC; 10:00 in Paris in winter is also 09:00 UTC.
+    val ics =
+        cal(
+            "UID:a\r\nSUMMARY:Summer\r\nDTSTART;TZID=GMT Standard Time:20270701T100000\r\nDTEND;TZID=GMT Standard Time:20270701T110000",
+            "UID:b\r\nSUMMARY:Paris\r\nDTSTART;TZID=Romance Standard Time:20270105T100000\r\nDTEND;TZID=Romance Standard Time:20270105T110000",
+            "UID:c\r\nSUMMARY:Unknown\r\nDTSTART;TZID=Nowhere Standard Time:20270105T100000\r\nDTEND;TZID=Nowhere Standard Time:20270105T110000")
+    val events = CalendarFeed.parse(ics, utc(2027, 0, 1, 0), horizonDays = 365).associateBy { it.title }
+    assertEquals(utc(2027, 6, 1, 9), events.getValue("Summer").startMillis)
+    assertEquals(utc(2027, 0, 5, 9), events.getValue("Paris").startMillis)
+    // An unknown zone is read as the Portal's own, never silently as GMT.
+    val local = Calendar.getInstance().apply { clear(); set(2027, 0, 5, 10, 0) }.timeInMillis
+    assertEquals(local, events.getValue("Unknown").startMillis)
+  }
+
+  @Test
+  fun aMovedMeeting_showsOnceAtItsNewTime_andACancelledOneNotAtAll() {
+    val ics =
+        cal(
+            "UID:weekly\r\nSUMMARY:Standup\r\nDTSTART:20270104T100000Z\r\nDTEND:20270104T103000Z\r\nRRULE:FREQ=WEEKLY;COUNT=4",
+            // The second week moved to the afternoon.
+            "UID:weekly\r\nRECURRENCE-ID:20270111T100000Z\r\nSUMMARY:Standup (moved)\r\nDTSTART:20270111T150000Z\r\nDTEND:20270111T153000Z",
+            // The third week called off.
+            "UID:weekly\r\nRECURRENCE-ID:20270118T100000Z\r\nSTATUS:CANCELLED\r\nSUMMARY:Standup\r\nDTSTART:20270118T100000Z\r\nDTEND:20270118T103000Z")
+    val events = CalendarFeed.parse(ics, utc(2027, 0, 1, 0), horizonDays = 60)
+    assertEquals(
+        listOf(utc(2027, 0, 4, 10) to "Standup", utc(2027, 0, 11, 15) to "Standup (moved)", utc(2027, 0, 25, 10) to "Standup"),
+        events.map { it.startMillis to it.title })
+  }
+
+  @Test
+  fun severalSkippedDatesOnOneLine_areAllSkipped() {
+    val ics =
+        cal(
+            "UID:w\r\nSUMMARY:Gym\r\nDTSTART:20270104T180000Z\r\nDTEND:20270104T190000Z\r\nRRULE:FREQ=WEEKLY;COUNT=4\r\n" +
+                "EXDATE:20270111T180000Z,20270118T180000Z")
+    assertEquals(
+        listOf(utc(2027, 0, 4, 18), utc(2027, 0, 25, 18)),
+        CalendarFeed.parse(ics, utc(2027, 0, 1, 0), horizonDays = 60).map { it.startMillis })
+  }
 }

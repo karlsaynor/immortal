@@ -38,6 +38,19 @@ internal object Calendars {
         .sortedWith(compareBy({ it.startMillis }, { it.source }))
   }
 
+  /** [events] back into one list per calendar, so one can be refreshed without losing the rest. */
+  fun split(events: List<CalendarFeed.Event>, calendars: Int): List<List<CalendarFeed.Event>> =
+      List(calendars) { i -> events.filter { it.source == i } }
+
+  @Volatile private var last: Pair<List<String>, List<CalendarFeed.Event>>? = null
+
+  /** What the month last loaded, kept while the launcher runs so it opens straight away next time. */
+  fun keep(urls: List<String>, events: List<CalendarFeed.Event>) {
+    last = urls to events
+  }
+
+  fun kept(urls: List<String>): List<CalendarFeed.Event>? = last?.takeIf { it.first == urls }?.second
+
   fun sourcesOf(events: List<CalendarFeed.Event>): List<Int> = events.map { it.source }.distinct().sorted()
 
   /** The first keeps the hub's green; the others take colours already in the palette. */

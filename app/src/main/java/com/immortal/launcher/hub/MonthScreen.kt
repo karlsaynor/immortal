@@ -22,7 +22,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.runtime.snapshotFlow
@@ -388,14 +388,28 @@ internal fun MonthHome(light: Boolean, onClose: () -> Unit) {
   var chosen by remember { mutableStateOf(today) }
   val urls = remember { Calendars.urls(context) }
   val events by
-      produceState<List<CalendarFeed.Event>?>(if (urls.isEmpty()) null else emptyList(), urls) {
+      produceState<List<CalendarFeed.Event>?>(
+          if (urls.isEmpty()) null else Calendars.kept(urls) ?: emptyList(), urls) {
         if (urls.isEmpty()) return@produceState
         while (true) {
           // From the start of last month, so the days already gone this month still show.
           val from = Day(today.year, today.month, 1).plus(-31).calendar().timeInMillis
-          value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val each = urls.map { url -> async { CalendarFeed.fetch(url, nowMillis = from, horizonDays = 220) } }
-            Calendars.merge(each.map { it.await() })
+          // Each calendar joins as soon as it has loaded; the others keep what they last had.
+          val each = Calendars.split(value.orEmpty(), urls.size).toMutableList()
+          kotlinx.coroutines.coroutineScope {
+            urls.forEachIndexed { i, url ->
+              launch {
+                val began = android.os.SystemClock.elapsedRealtime()
+                val got =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                      CalendarFeed.fetch(url, nowMillis = from, horizonDays = 220)
+                    }
+                android.util.Log.i("HubMonth", "calendar ${i + 1}: ${got.size} events in ${android.os.SystemClock.elapsedRealtime() - began} ms")
+                // Nothing back is more likely a failed load than an emptied calendar: keep what it had.
+                if (got.isNotEmpty() || each[i].isEmpty()) each[i] = got
+                value = Calendars.merge(each).also { Calendars.keep(urls, it) }
+              }
+            }
           }
           kotlinx.coroutines.delay(15 * 60_000L)
         }

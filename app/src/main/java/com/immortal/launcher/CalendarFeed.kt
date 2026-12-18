@@ -140,6 +140,7 @@ object CalendarFeed {
     val horizonEnd = nowMillis + horizonDays * 24L * 60 * 60 * 1000
     val lines = unfold(ics)
     val out = ArrayList<Event>()
+    val events = ArrayList<List<String>>()
     var i = 0
     while (i < lines.size) {
       if (lines[i].trim().equals("BEGIN:VEVENT", ignoreCase = true)) {
@@ -148,12 +149,28 @@ object CalendarFeed {
           while (j < lines.size && !lines[j].trim().equals("END:VEVENT", ignoreCase = true)) j++
           j
         }
-        parseEvent(lines.subList(i + 1, minOf(end, lines.size)), nowMillis, horizonEnd, out)
+        events += lines.subList(i + 1, minOf(end, lines.size))
         i = end + 1
       } else {
         i++
       }
     }
+    // A repeat that was moved or called off is written again with RECURRENCE-ID naming the slot it
+    // replaces; the series then leaves that slot out.
+    val replaced = HashMap<String, MutableSet<Long>>()
+    for (body in events) {
+      var uid = ""
+      var slot: Long? = null
+      for (raw in body) {
+        val p = parseLine(raw) ?: continue
+        when (p.name.uppercase(Locale.US)) {
+          "UID" -> uid = p.value
+          "RECURRENCE-ID" -> slot = parseDt(p)?.first
+        }
+      }
+      slot?.let { replaced.getOrPut(uid) { HashSet() }.add(it) }
+    }
+    for (body in events) parseEvent(body, nowMillis, horizonEnd, out, replaced)
     // Sort by start, then cap defensively so a runaway recurrence can't flood the UI.
     return out.sortedBy { it.startMillis }.take(500)
   }
@@ -163,6 +180,7 @@ object CalendarFeed {
       nowMillis: Long,
       horizonEnd: Long,
       out: MutableList<Event>,
+      replaced: Map<String, Set<Long>> = emptyMap(),
   ) {
     var start: Long? = null
     var startAllDay = false
@@ -171,6 +189,9 @@ object CalendarFeed {
     var location: String? = null
     var rrule: String? = null
     val exdates = ArrayList<Long>()
+    var uid = ""
+    var replaces = false
+    var cancelled = false
 
     for (raw in body) {
       val p = parseLine(raw) ?: continue
@@ -180,10 +201,17 @@ object CalendarFeed {
         "SUMMARY" -> title = unescapeText(p.value)
         "LOCATION" -> location = unescapeText(p.value).ifBlank { null }
         "RRULE" -> rrule = p.value
-        "EXDATE" -> parseDt(p)?.let { (m, _) -> exdates.add(m) }
+        "EXDATE" -> p.value.split(',').forEach { v -> parseDt(p.copy(value = v))?.let { (m, _) -> exdates.add(m) } }
+        "UID" -> uid = p.value
+        "RECURRENCE-ID" -> replaces = true
+        "STATUS" -> cancelled = p.value.trim().equals("CANCELLED", true)
       }
     }
 
+    if (cancelled) return
+    // A moved repeat stands alone; the series it came from leaves its old slot out.
+    if (replaces) rrule = null
+    else replaced[uid]?.let(exdates::addAll)
     val s = start ?: return
     if (title.isBlank()) title = "(busy)"
     // No DTEND → all-day events span the day; timed events are treated as instantaneous.
@@ -275,7 +303,7 @@ object CalendarFeed {
             val zone =
                 when {
                   utc -> TimeZone.getTimeZone("UTC")
-                  p.params["TZID"] != null -> TimeZone.getTimeZone(p.params["TZID"])
+                  p.params["TZID"] != null -> zoneFor(p.params.getValue("TZID"))
                   else -> TimeZone.getDefault()
                 }
             val fmt = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
@@ -285,6 +313,49 @@ object CalendarFeed {
         }
         .getOrNull()
   }
+
+  /**
+   * Outlook names zones the Windows way ("GMT Standard Time"), which Java does not know and would
+   * read as GMT, an hour out all summer. The usual ones are mapped to their places; anything still
+   * unknown is read as this device's own zone rather than GMT.
+   */
+  internal fun zoneFor(id: String): TimeZone {
+    val name = WINDOWS_ZONES[id.trim().trim('"')] ?: id.trim().trim('"')
+    val zone = TimeZone.getTimeZone(name)
+    val meantGmt = name.equals("GMT", true) || name.equals("UTC", true) || name.startsWith("GMT", true) && name.length > 3
+    return if (zone.id == "GMT" && !meantGmt) TimeZone.getDefault() else zone
+  }
+
+  private val WINDOWS_ZONES =
+      mapOf(
+          "GMT Standard Time" to "Europe/London",
+          "Greenwich Standard Time" to "Atlantic/Reykjavik",
+          "W. Europe Standard Time" to "Europe/Berlin",
+          "Romance Standard Time" to "Europe/Paris",
+          "Central Europe Standard Time" to "Europe/Budapest",
+          "Central European Standard Time" to "Europe/Warsaw",
+          "GTB Standard Time" to "Europe/Bucharest",
+          "E. Europe Standard Time" to "Europe/Chisinau",
+          "FLE Standard Time" to "Europe/Kiev",
+          "Russian Standard Time" to "Europe/Moscow",
+          "Turkey Standard Time" to "Europe/Istanbul",
+          "Israel Standard Time" to "Asia/Jerusalem",
+          "South Africa Standard Time" to "Africa/Johannesburg",
+          "Arabian Standard Time" to "Asia/Dubai",
+          "India Standard Time" to "Asia/Kolkata",
+          "Singapore Standard Time" to "Asia/Singapore",
+          "China Standard Time" to "Asia/Shanghai",
+          "Tokyo Standard Time" to "Asia/Tokyo",
+          "AUS Eastern Standard Time" to "Australia/Sydney",
+          "New Zealand Standard Time" to "Pacific/Auckland",
+          "Eastern Standard Time" to "America/New_York",
+          "Central Standard Time" to "America/Chicago",
+          "Mountain Standard Time" to "America/Denver",
+          "Pacific Standard Time" to "America/Los_Angeles",
+          "Atlantic Standard Time" to "America/Halifax",
+          "E. South America Standard Time" to "America/Sao_Paulo",
+          "UTC" to "UTC",
+          "Coordinated Universal Time" to "UTC")
 
   /** Resolve `\n`, `\,`, `\;`, `\\` text escapes used in SUMMARY/LOCATION. */
   internal fun unescapeText(s: String): String {

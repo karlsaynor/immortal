@@ -53,4 +53,22 @@ class CalendarsTest {
             CalendarFeed.Event(1, 2, "c", false, source = 2))
     assertEquals(listOf(0, 2), Calendars.sourcesOf(on))
   }
+
+  @Test
+  fun whatWasLastSeen_isSplitBackIntoItsCalendars_soEachCanBeRefreshedAlone() {
+    val seen =
+        listOf(
+            CalendarFeed.Event(1, 2, "a", false, source = 0),
+            CalendarFeed.Event(3, 4, "b", false, source = 2),
+            CalendarFeed.Event(5, 6, "c", false, source = 0))
+    assertEquals(listOf(listOf("a", "c"), emptyList(), listOf("b")), Calendars.split(seen, 3).map { l -> l.map { it.title } })
+  }
+
+  @Test
+  fun theMonth_opensWithWhatWasLastLoaded_forTheSameCalendars() {
+    val seen = listOf(CalendarFeed.Event(1, 2, "a", false))
+    Calendars.keep(listOf("https://a/1.ics"), seen)
+    assertEquals(seen, Calendars.kept(listOf("https://a/1.ics")))
+    assertEquals(null, Calendars.kept(listOf("https://a/1.ics", "https://b/2.ics")))
+  }
 }
