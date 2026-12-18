@@ -7,6 +7,8 @@
 
 package com.immortal.launcher.hub
 
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.SemanticsActions
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -110,6 +112,36 @@ class SaverTest : HubPictures() {
               weather = HubWeather(-10, -10, -12, 80, false, 481, 952, 0),
               player = player.copy(title = "Symphony No. 5 in C-sharp minor: IV. Adagietto"),
               face = SaverFace.Large))
+
+  private val longTrack =
+      player.copy(
+          title = "Have Yourself A Merry Little Christmas - Remastered 1999",
+          artist = "Frank Sinatra, The B. Swanson Quartet, Nelson Riddle")
+
+  private fun showsWhole(text: String) {
+    val node = compose.onNodeWithText(text).fetchSemanticsNode()
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    val layout = layouts.single()
+    assertFalse("\"$text\" is cut short", layout.isLineEllipsized(layout.lineCount - 1))
+  }
+
+  /** The whole name of the song, and everyone singing it, however the screen is arranged. */
+  private fun longSong(face: SaverFace) {
+    saver("long-${face.id}", look.copy(player = longTrack, face = face))
+    showsWhole(longTrack.title)
+    showsWhole(longTrack.artist)
+  }
+
+  @Test fun aLongSong_isShownWhole_corner() = longSong(SaverFace.Corner)
+
+  @Test fun aLongSong_isShownWhole_large() = longSong(SaverFace.Large)
+
+  @Test fun aLongSong_isShownWhole_stacked() = longSong(SaverFace.Stacked)
+
+  @Test fun aLongSong_isShownWhole_hands() = longSong(SaverFace.Hands)
+
+  @Test @Config(qualifiers = UPRIGHT) fun aLongSong_isShownWhole_upright() = longSong(SaverFace.Corner)
 
   /** Red is the light that least disturbs eyes used to the dark, or sleep. */
   @Test

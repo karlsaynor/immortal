@@ -63,6 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.Text
 import com.immortal.launcher.AntiBurnIn
 import com.immortal.launcher.ScreensaverConfig
 import com.immortal.launcher.TimerAlarm
@@ -180,10 +185,10 @@ private fun BoxScope.Shade(l: SaverLook, wide: Boolean) {
 
 @Composable
 private fun BoxScope.Across(l: SaverLook) {
-  val music = @Composable { l.player?.let { Playing(it, 360.dp) } }
+  val music = @Composable { l.player?.let { Playing(it, 480.dp) } }
   val sky = @Composable { l.weather?.let { Sky(it) } }
   if (l.face == SaverFace.Stacked) {
-    Box(Modifier.padding(start = 56.dp, top = 48.dp)) { l.player?.let { Playing(it, 420.dp) } }
+    Box(Modifier.padding(start = 56.dp, top = 48.dp)) { l.player?.let { Playing(it, 760.dp) } }
     Column(
         Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -203,8 +208,8 @@ private fun BoxScope.Across(l: SaverLook) {
               Time(l.clock, 290)
               Label("${l.clock.day} ${l.clock.date}", 40, 1.2f)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
-              music()
+            Column(Modifier.weight(1f).padding(start = 48.dp), Arrangement.spacedBy(32.dp), Alignment.End) {
+              l.player?.let { Playing(it, 560.dp) }
               sky()
             }
           }
@@ -221,10 +226,14 @@ private fun BoxScope.Across(l: SaverLook) {
               Time(l.clock, 168)
               Day(l.clock)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(56.dp), verticalAlignment = Alignment.CenterVertically) {
-              music()
-              sky()
-            }
+            // The song above the weather, with all the room beside the clock for its whole name.
+            Column(
+                Modifier.weight(1f).padding(start = 56.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                  l.player?.let { Playing(it, 720.dp) }
+                  sky()
+                }
           }
         }
       }
@@ -401,11 +410,27 @@ private fun Playing(p: PlayerView, most: Dp) {
               else HubGlyph(HubIcon.Speaker, 40.dp, 1.4f, c.ink)
             }
         Column(Modifier.weight(1f, fill = false)) {
-          Label(p.title, 26, 1.3f, FontWeight.Medium, clip = true)
-          if (p.artist.isNotBlank()) Label(p.artist, 24, 1.3f, clip = true)
+          Words(p.title, 26, FontWeight.Medium)
+          if (p.artist.isNotBlank()) Words(p.artist, 24)
         }
       }
 }
+
+/** Up to two lines, so a song's whole name fits beside its cover. */
+@Composable
+private fun Words(text: String, size: Int, weight: FontWeight = FontWeight.Normal) =
+    Text(
+        text,
+        color = LocalHubColours.current.ink,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        style =
+            TextStyle(
+                fontFamily = Figtree,
+                fontSize = size.sp,
+                fontWeight = weight,
+                lineHeight = (size * 1.3f).sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)))
 
 @Composable
 private fun BoxScope.Countdown(left: String, l: SaverLook, margin: Dp) {
