@@ -125,11 +125,17 @@ private const val SAMPLE = 16
 @Composable
 fun SaverScreen(look: SaverLook, drift: Offset = Offset.Zero) {
   // Each comes and goes with a fade; the minute changing does not.
-  Swap(look, { if (it.night) 2 else if (it.photo) 1 else 0 }, modifier = Modifier.fillMaxSize()) { l ->
-    val colours = if (l.night) HubNight else if (l.photo) Saving else if (l.light) HubLight else HubDark
+  // Before the first photo arrives the same face waits on black, so only the picture fades in.
+  Swap(look, { it.night }, modifier = Modifier.fillMaxSize()) { l ->
+    val colours = if (l.night) HubNight else Saving
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .then(if (l.photo && !l.night) Modifier else Modifier.background(colours.surface))) {
+            .then(
+                when {
+                  l.night -> Modifier.background(colours.surface)
+                  l.photo -> Modifier
+                  else -> Modifier.background(Color.Black)
+                })) {
           val wide = constraints.maxWidth > constraints.maxHeight
           val scale = designScale(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
           CompositionLocalProvider(
@@ -142,7 +148,6 @@ fun SaverScreen(look: SaverLook, drift: Offset = Offset.Zero) {
                     }) {
                       when {
                         l.night -> Box(Modifier.align(Alignment.Center)) { Time(l.clock, 290) }
-                        !l.photo -> Plain(l, wide)
                         wide -> Across(l)
                         else -> Upright(l)
                       }
@@ -290,55 +295,6 @@ private fun BoxScope.Upright(l: SaverLook) {
       }
 }
 
-/** Until there is a photo: the clock on Home's own background. */
-@Composable
-private fun BoxScope.Plain(l: SaverLook, wide: Boolean) {
-  val c = LocalHubColours.current
-  val time = @Composable {
-    Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-      Time(l.clock, if (wide) 290 else 280)
-      Label("${l.clock.day} ${l.clock.date}", 40, 1.2f)
-    }
-  }
-  if (wide) {
-    Row(
-        Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 56.dp),
-        Arrangement.SpaceBetween,
-        Alignment.CenterVertically) {
-          time()
-          l.weather?.let { w ->
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-              Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                HubGlyph(weatherIcon(w.code, w.day), 100.dp, 1.1f, c.ink)
-                Label("${w.temp}°", 140, 0.85f, FontWeight.Light, spacing = -0.04f)
-              }
-              Label(w.condition, 30, 1.25f)
-              Label(w.range, 24, 1.25f, colour = c.inkMuted)
-            }
-          }
-        }
-    return
-  }
-  Column(
-      Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 52.dp),
-      verticalArrangement = Arrangement.spacedBy(72.dp)) {
-        time()
-        l.weather?.let { w ->
-          Row(
-              Modifier.fitWidth(),
-              horizontalArrangement = Arrangement.spacedBy(24.dp),
-              verticalAlignment = Alignment.CenterVertically) {
-                HubGlyph(weatherIcon(w.code, w.day), 88.dp, 1.2f, c.ink)
-                Label("${w.temp}°", 112, 0.85f, FontWeight.Light, spacing = -0.04f)
-                Column {
-                  Label(w.condition, 30, 1.25f)
-                  Label(w.range, 24, 1.25f, colour = c.inkMuted)
-                }
-              }
-        }
-      }
-}
-
 // --- pieces ----------------------------------------------------------------------
 
 @Composable
@@ -475,7 +431,7 @@ internal fun Saver(s: PhotoState, onNight: (Boolean) -> Unit) {
     return
   }
   if (!s.photo && !night) {
-    Box(Modifier.fillMaxSize().background(if (light) HubLight.surface else HubDark.surface))
+    Box(Modifier.fillMaxSize().background(Color.Black))
   }
   AnimatedVisibility(!s.open, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
     SaverScreen(

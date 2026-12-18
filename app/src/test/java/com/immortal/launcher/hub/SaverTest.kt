@@ -143,6 +143,19 @@ class SaverTest : HubPictures() {
 
   @Test @Config(qualifiers = UPRIGHT) fun aLongSong_isShownWhole_upright() = longSong(SaverFace.Corner)
 
+  /** While the first photo is on its way, everything already sits where it will stay. */
+  @Test
+  fun beforeThePhoto_theLayoutIsAlreadyTheSame() {
+    val now = androidx.compose.runtime.mutableStateOf(look.copy(photo = false))
+    compose.setContent { SaverScreen(now.value) }
+    compose.waitForIdle()
+    val song = compose.onNodeWithText(player.title).fetchSemanticsNode().boundsInRoot
+    now.value = look
+    compose.mainClock.advanceTimeBy(2_000)
+    compose.waitForIdle()
+    assertEquals(song, compose.onNodeWithText(player.title).fetchSemanticsNode().boundsInRoot)
+  }
+
   /** Red is the light that least disturbs eyes used to the dark, or sleep. */
   @Test
   fun atNight_everythingIsRed() {

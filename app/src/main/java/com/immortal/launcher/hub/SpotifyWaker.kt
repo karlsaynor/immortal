@@ -66,6 +66,9 @@ class SpotifyWaker(
                         }
                       },
                       backHome = {
+                        // Pressing Home is never refused; starting Home from behind another app can be.
+                        if (com.immortal.launcher.RemoteInput.host()
+                            ?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) != true)
                         runCatching {
                           app.startActivity(
                               Intent(app, HomeActivity::class.java)

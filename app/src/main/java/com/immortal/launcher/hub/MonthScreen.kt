@@ -274,7 +274,7 @@ private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, mod
                   26,
                   1.1f,
                   if (cell.today || chosen) FontWeight.SemiBold else FontWeight.Normal,
-                  modifier = Modifier.offset(y = if (events > 0) (-5).dp else 0.dp),
+                  modifier = Modifier.offset(y = if (events > 0) (-7).dp else 0.dp),
                   colour =
                       when {
                         cell.today -> c.onAccent
@@ -285,7 +285,7 @@ private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, mod
               if (events > 0) {
                 Box(
                     Modifier.align(Alignment.Center)
-                        .offset(y = 17.dp)
+                        .offset(y = 20.dp)
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(
