@@ -264,7 +264,8 @@ private fun AppTile(app: HubApp, onHold: () -> Unit, onPress: () -> Unit) {
       }
   Tile(app.name, onHold = onHold, onPress = onPress, circle = tint ?: Color.White) {
     if (icon == null) return@Tile
-    if (tint != null) Image(icon, null, Modifier.size(CIRCLE).clip(CircleShape))
+    // A little inside its circle, which is the same colour, so it is never enlarged past its detail.
+    if (tint != null) Image(icon, null, Modifier.size(108.dp).clip(CircleShape))
     else Image(icon, null, Modifier.size(92.dp))
   }
 }
@@ -576,6 +577,17 @@ private fun rememberApps(context: Context): List<HubApp>? {
       .value
 }
 
+/** The icon drawn for the densest screen the app provides, so it stays sharp at the size Apps shows it. */
+private fun sharpIcon(pm: android.content.pm.PackageManager, found: android.content.pm.ResolveInfo): android.graphics.drawable.Drawable {
+  val a = found.activityInfo
+  val res = a.iconResource.takeIf { it != 0 } ?: a.applicationInfo.icon
+  return runCatching {
+        pm.getResourcesForApplication(a.applicationInfo)
+            .getDrawableForDensity(res, android.util.DisplayMetrics.DENSITY_XXXHIGH, null)!!
+      }
+      .getOrElse { found.loadIcon(pm) }
+}
+
 /**
  * The apps worth a place: not ones Meta keeps to itself, which upstream's [Curation] lists, nor the
  * ones it files under Settings, which have a page of their own.
@@ -596,7 +608,7 @@ internal fun installedApps(context: Context): List<HubApp> {
               HubApp(
                   a.packageName,
                   Curation.displayLabel(a.packageName, found.loadLabel(pm).toString()),
-                  found.loadIcon(pm).toBitmap(168, 168).asImageBitmap(),
+                  sharpIcon(pm, found).toBitmap(256, 256).asImageBitmap(),
                   ComponentName(a.packageName, a.name),
                   a.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0)
             }

@@ -24,6 +24,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import kotlin.math.abs
 import androidx.compose.foundation.background
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -200,48 +204,37 @@ private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 @Composable
 private fun Grid(view: MonthView, actions: MonthActions, cell: Dp) {
   val c = LocalHubColours.current
+  val latestAt = remember { mutableStateOf(view.year * 12 + view.month) }
   Column {
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
       WEEKDAYS.forEach {
         Box(Modifier.weight(1f), Alignment.Center) { Label(it, 20, 1.3f, FontWeight.Medium, colour = c.inkMuted) }
       }
     }
-    // A swipe turns the month: to the left for the next, to the right for the one before.
+    // The months lie side by side and move with the finger; letting go settles on one.
+    val at = view.year * 12 + view.month
+    val pager = rememberPagerState(initialPage = at) { 12 * 3000 }
     val turn by rememberUpdatedState(actions.onMonth)
-    var dragged by remember { mutableStateOf(0f) }
-    AnimatedContent(
-        view.year * 12 + view.month,
-        Modifier.fillMaxWidth().testTag("month-days").pointerInput(Unit) {
-          detectHorizontalDragGestures(
-              onDragStart = { dragged = 0f },
-              onDragEnd = {
-                if (abs(dragged) > 48.dp.toPx()) turn(if (dragged < 0) 1 else -1)
-                dragged = 0f
-              },
-              onDragCancel = { dragged = 0f }) { change, amount ->
-                change.consume()
-                dragged += amount
-              }
-        },
-        transitionSpec = {
-          val forward = targetState > initialState
-          (slideInHorizontally(tween(300)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(240))) togetherWith
-              (slideOutHorizontally(tween(300)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(160)))
-        },
-        label = "month") { shown ->
-          Column {
-            monthGrid(shown / 12, shown % 12, view.today).chunked(7).forEach { week ->
-              Row(Modifier.fillMaxWidth()) {
-                week.forEach { cellView ->
-                  val on = view.events?.let { eventsOn(cellView.day, it, view.zone).size } ?: 0
-                  DayCell(cellView, cellView.day == view.chosen, on, cell, Modifier.weight(1f)) {
-                    actions.onDay(cellView.day)
-                  }
-                }
+    LaunchedEffect(pager) {
+      snapshotFlow { pager.settledPage }.collect { settled -> if (settled != latestAt.value) turn(settled - latestAt.value) }
+    }
+    latestAt.value = at
+    // The arrows turn the month too; the pages follow.
+    LaunchedEffect(at) { if (pager.currentPage != at && !pager.isScrollInProgress) pager.animateScrollToPage(at) }
+    HorizontalPager(pager, Modifier.fillMaxWidth().testTag("month-days"), beyondViewportPageCount = 1) { page ->
+      Column {
+        monthGrid(page / 12, page % 12, view.today).chunked(7).forEach { week ->
+          Row(Modifier.fillMaxWidth()) {
+            week.forEach { cellView ->
+              val on = view.events?.let { eventsOn(cellView.day, it, view.zone).size } ?: 0
+              DayCell(cellView, cellView.day == view.chosen, on, cell, Modifier.weight(1f)) {
+                actions.onDay(cellView.day)
               }
             }
           }
         }
+      }
+    }
   }
 }
 

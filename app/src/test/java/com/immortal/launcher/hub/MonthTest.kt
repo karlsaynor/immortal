@@ -89,13 +89,42 @@ class MonthTest : HubPictures() {
 
   @Test
   fun swipingTheDates_turnsTheMonth() {
-    var turned = 0
-    compose.setContent { MonthScreen(true, view(), MonthActions(onMonth = { turned += it })) }
+    val shown = androidx.compose.runtime.mutableStateOf(view())
+    compose.setContent {
+      MonthScreen(
+          true,
+          shown.value,
+          MonthActions(
+              onMonth = { by ->
+                val v = shown.value
+                val at = v.year * 12 + v.month + by
+                shown.value = v.copy(year = at / 12, month = at % 12)
+              }))
+    }
     compose.onNodeWithTag("month-days").performTouchInput { swipeLeft() }
-    assertEquals(1, turned)
+    compose.waitForIdle()
+    assertEquals(2027 to 0, shown.value.year to shown.value.month)
     compose.onNodeWithTag("month-days").performTouchInput { swipeRight() }
+    compose.waitForIdle()
     compose.onNodeWithTag("month-days").performTouchInput { swipeRight() }
-    assertEquals(-1, turned)
+    compose.waitForIdle()
+    assertEquals(2026 to 10, shown.value.year to shown.value.month)
+  }
+
+  /** The dates move with the finger as it goes, not only once it lifts. */
+  @Test
+  fun theDates_followTheFinger() {
+    compose.setContent { MonthScreen(true, view(), MonthActions()) }
+    val day = { compose.onNodeWithContentDescription("Monday 14 December", substring = true).fetchSemanticsNode().positionInRoot.x }
+    val before = day()
+    compose.onNodeWithTag("month-days").performTouchInput {
+      down(center)
+      moveBy(androidx.compose.ui.geometry.Offset(-60f, 0f))
+      moveBy(androidx.compose.ui.geometry.Offset(-140f, 0f))
+    }
+    compose.waitForIdle()
+    val after = day(); assertTrue("the dates stayed put while dragged: $before -> $after", after < before - 100f)
+    compose.onNodeWithTag("month-days").performTouchInput { up() }
   }
 
   @Test
