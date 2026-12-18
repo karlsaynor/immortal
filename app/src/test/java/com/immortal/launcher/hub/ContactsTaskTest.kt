@@ -113,4 +113,14 @@ class ContactsTaskTest {
     assertEquals(AfterStep.Stop, ContactsWatch().step("com.facebook.aloha.app.whatsapp"))
     assertEquals(AfterStep.Stop, ContactsWatch().step("com.immortal.launcher"))
   }
+
+  @Test
+  fun backFromTheContactsList_goesStraightHome_butNotFromACardOrTheKeyboard() {
+    val contacts = "com.facebook.alohaapps.contacts"
+    val list = listOf("Search for people and groups", "Suggested", "Recent", "Favourites")
+    assertEquals(true, ContactsWatch.backLeaves(contacts, list, keyboard = false))
+    assertEquals(false, ContactsWatch.backLeaves(contacts, list, keyboard = true))
+    assertEquals(false, ContactsWatch.backLeaves(contacts, listOf("Video call", "Audio call"), keyboard = false))
+    assertEquals(false, ContactsWatch.backLeaves("com.android.chrome", list, keyboard = false))
+  }
 }

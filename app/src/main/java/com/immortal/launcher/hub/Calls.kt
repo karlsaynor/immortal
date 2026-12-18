@@ -224,8 +224,13 @@ internal class ContactsWatch {
         else -> AfterStep.Stop
       }
 
-  private companion object {
-    const val MAX_LOOKS = 3_600 // half an hour
+  companion object {
+    private const val MAX_LOOKS = 3_600 // half an hour
+    private val LIST = setOf("Search for people and groups", "Suggested")
+
+    /** Back from Contacts' own list, with no keyboard to put away first, would show Meta's Home. */
+    fun backLeaves(front: String?, words: List<String>, keyboard: Boolean) =
+        front == META_CARD && !keyboard && words.any { it in LIST }
   }
 }
 
@@ -354,6 +359,27 @@ internal object Calls {
     main.postDelayed(next, AFTER_EVERY_MS * 3)
   }
 
+  /**
+   * For the Back button: when it would leave Contacts for Meta's Home, goes to ours instead, under
+   * the cover, so Meta's Home never shows. False when Back should do what it always does.
+   */
+  fun backFromContacts(service: AccessibilityService): Boolean {
+    val front = frontApp(service)
+    if (front != META_CARD) return false
+    val words =
+        all(service.active(META_CARD))
+            .flatMap { sequenceOf(it.text, it.contentDescription) }
+            .mapNotNull { it?.toString() }
+            .toList()
+    val keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    if (!ContactsWatch.backLeaves(front, words, keyboard)) return false
+    stop()
+    CallCover.show("", "", null, HubCache.light(), atOnce = true)
+    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+    CallCover.hide(after = 700)
+    return true
+  }
+
   fun ring(task: RingTask, done: (CallStep) -> Unit) =
       start({ task.step(MetaHome(it), MetaCard(it)) }, done)
 
@@ -379,6 +405,8 @@ internal object Calls {
 
   /** Told which app has come to the front, so as to come back from a call however it was begun. */
   fun inFront(app: String) {
+    // Back out of Contacts: Meta's Home is replaced as soon as it shows, rather than at the next look.
+    if (app == META_HOME) main.post { watching?.let { main.removeCallbacks(it); it.run() } }
     if (app !in CALLING_APPS) return
     main.post {
       if (after != null) return@post

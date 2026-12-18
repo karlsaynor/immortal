@@ -227,7 +227,11 @@ object NavControl {
           }
       addView(
           button(R.drawable.ic_nav_back, "Back") {
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            // The hub sends Back from Meta's Contacts straight to its own Home, so Meta's never shows.
+            val handled =
+                Skins.current(service).returnsAfterCalls &&
+                    runCatching { com.immortal.launcher.hub.Calls.backFromContacts(service) }.getOrDefault(false)
+            if (!handled) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
           })
       val recentsButton =
           button(R.drawable.ic_app_switcher, "Recent apps") {
