@@ -45,6 +45,8 @@ object CalendarFeed {
       val title: String,
       val allDay: Boolean,
       val location: String? = null,
+      /** Which calendar it came from, when several are shown together (0 is the first). */
+      val source: Int = 0,
   )
 
   // Display windows for the screensaver widget. Stored verbatim in ScreensaverConfig.

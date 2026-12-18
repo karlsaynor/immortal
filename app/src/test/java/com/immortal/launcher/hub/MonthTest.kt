@@ -83,6 +83,34 @@ class MonthTest : HubPictures() {
 
   @Test fun picture_aQuietDay() = check("month-quiet") { MonthScreen(true, view(Day(2026, 11, 2)), MonthActions()) }
 
+  private val three =
+      listOf(
+          CalendarFeed.Event(at(2026, 11, 18, 9, 30), at(2026, 11, 18, 10), "Standup", false, source = 1),
+          CalendarFeed.Event(at(2026, 11, 18, 12), at(2026, 11, 18, 13), "Lunch", false),
+          CalendarFeed.Event(at(2026, 11, 18, 18), at(2026, 11, 18, 19), "Choir practice", false, source = 2),
+          CalendarFeed.Event(at(2026, 11, 22, 10), at(2026, 11, 22, 11), "Client call", false, source = 1),
+          CalendarFeed.Event(at(2026, 11, 22, 19), at(2026, 11, 22, 21), "Carols", false, source = 2),
+          CalendarFeed.Event(at(2026, 11, 24), at(2026, 11, 27), "Christmas away", true))
+
+  @Test
+  fun severalCalendars_eachKeepTheirColour() {
+    compose.setContent { MonthScreen(true, view(list = three).copy(calendars = 3), MonthActions()) }
+    compose.onNodeWithTag("from-calendar-0", useUnmergedTree = true).assertExists()
+    compose.onNodeWithTag("from-calendar-1", useUnmergedTree = true).assertExists()
+    compose.onNodeWithTag("from-calendar-2", useUnmergedTree = true).assertExists()
+  }
+
+  @Test
+  fun oneCalendar_needsNoColourKey() {
+    compose.setContent { MonthScreen(true, view(), MonthActions()) }
+    compose.onNodeWithTag("from-calendar-0", useUnmergedTree = true).assertDoesNotExist()
+  }
+
+  @Test fun picture_threeCalendars() = check("month-three") { MonthScreen(true, view(list = three).copy(calendars = 3), MonthActions()) }
+
+  @Test fun picture_threeCalendars_dark() =
+      check("month-three-dark") { MonthScreen(false, view(Day(2026, 11, 22), list = three).copy(calendars = 3), MonthActions()) }
+
   @Test
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
   fun picture_upright() = check("month-upright") { MonthScreen(true, view(), MonthActions()) }

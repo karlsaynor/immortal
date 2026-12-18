@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.async
 import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.runtime.snapshotFlow
@@ -144,6 +145,8 @@ data class MonthView(
     val chosen: Day,
     val events: List<CalendarFeed.Event>?,
     val zone: TimeZone = TimeZone.getDefault(),
+    /** How many calendars are shown together; with more than one, each event wears its calendar's colour. */
+    val calendars: Int = 1,
 )
 
 data class MonthActions(
@@ -226,8 +229,9 @@ private fun Grid(view: MonthView, actions: MonthActions, cell: Dp) {
         monthGrid(page / 12, page % 12, view.today).chunked(7).forEach { week ->
           Row(Modifier.fillMaxWidth()) {
             week.forEach { cellView ->
-              val on = view.events?.let { eventsOn(cellView.day, it, view.zone).size } ?: 0
-              DayCell(cellView, cellView.day == view.chosen, on, cell, Modifier.weight(1f)) {
+              val on = view.events?.let { eventsOn(cellView.day, it, view.zone) }.orEmpty()
+              val from = if (view.calendars > 1) Calendars.sourcesOf(on) else listOf(0).takeIf { on.isNotEmpty() }.orEmpty()
+              DayCell(cellView, cellView.day == view.chosen, on.size, from, cell, Modifier.weight(1f)) {
                 actions.onDay(cellView.day)
               }
             }
@@ -239,7 +243,15 @@ private fun Grid(view: MonthView, actions: MonthActions, cell: Dp) {
 }
 
 @Composable
-private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, modifier: Modifier, onPress: () -> Unit) {
+private fun DayCell(
+    cell: MonthCell,
+    chosen: Boolean,
+    events: Int,
+    from: List<Int>,
+    size: Dp,
+    modifier: Modifier,
+    onPress: () -> Unit,
+) {
   val c = LocalHubColours.current
   val spoken = dayTitle(cell.day) + ", " + when (events) {
     0 -> "nothing on"
@@ -274,19 +286,21 @@ private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, mod
                         cell.inMonth -> c.ink
                         else -> c.inkMuted.copy(alpha = 0.5f)
                       })
-              // Something on that day: a dot just under the number, inside the ring.
+              // Something on that day: a dot just under the number, inside the ring, one for each calendar.
               if (events > 0) {
-                Box(
-                    Modifier.align(Alignment.Center)
-                        .offset(y = 20.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                              cell.today -> c.onAccent
-                              cell.inMonth -> c.accentText
-                              else -> c.inkMuted.copy(alpha = 0.5f)
-                            }))
+                Row(Modifier.align(Alignment.Center).offset(y = 20.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                  from.forEach { source ->
+                    Box(
+                        Modifier.size(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                  cell.today -> c.onAccent
+                                  cell.inMonth -> Calendars.colour(source, c)
+                                  else -> c.inkMuted.copy(alpha = 0.5f)
+                                }))
+                  }
+                }
               }
             }
       }
@@ -323,6 +337,13 @@ private fun DayAgenda(view: MonthView) {
           Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             eventsOn(view.chosen, events, view.zone).forEach { e ->
               Row {
+                if (view.calendars > 1)
+                    Box(
+                        Modifier.padding(top = 10.dp, end = 16.dp)
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(Calendars.colour(e.source, c))
+                            .testTag("from-calendar-${e.source}"))
                 Words(eventTime(e, view.zone), 22, c.inkMuted, Modifier.width(104.dp).padding(top = 3.dp))
                 Column(Modifier.weight(1f)) {
                   Words(e.title, 26, c.ink, weight = FontWeight.Medium)
@@ -365,22 +386,23 @@ internal fun MonthHome(light: Boolean, onClose: () -> Unit) {
   val today = remember { Day.of(System.currentTimeMillis()) }
   var shown by remember { mutableStateOf(today.year to today.month) }
   var chosen by remember { mutableStateOf(today) }
-  val url = remember { com.immortal.launcher.ScreensaverConfig.load(context).calendarUrl?.takeIf { it.isNotBlank() } }
+  val urls = remember { Calendars.urls(context) }
   val events by
-      produceState<List<CalendarFeed.Event>?>(if (url == null) null else emptyList(), url) {
-        if (url == null) return@produceState
+      produceState<List<CalendarFeed.Event>?>(if (urls.isEmpty()) null else emptyList(), urls) {
+        if (urls.isEmpty()) return@produceState
         while (true) {
           // From the start of last month, so the days already gone this month still show.
           val from = Day(today.year, today.month, 1).plus(-31).calendar().timeInMillis
           value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CalendarFeed.fetch(url, nowMillis = from, horizonDays = 220)
+            val each = urls.map { url -> async { CalendarFeed.fetch(url, nowMillis = from, horizonDays = 220) } }
+            Calendars.merge(each.map { it.await() })
           }
           kotlinx.coroutines.delay(15 * 60_000L)
         }
       }
   MonthScreen(
       light,
-      MonthView(shown.first, shown.second, today, chosen, events),
+      MonthView(shown.first, shown.second, today, chosen, events, calendars = urls.size),
       MonthActions(
           onBack = onClose,
           onDay = { chosen = it },
