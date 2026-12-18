@@ -180,8 +180,16 @@ fun HubHome(
             MonthHome(light) { month.value = false }
           }
           Showing.Home -> {
-            // Spotify back after the launcher restarts, so the player can show what plays anywhere.
-            LaunchedEffect(Unit) { SpotifyWaker.onHomeShown(context) }
+            // Spotify back after the launcher restarts or when it falls quiet, so the player can show what plays anywhere.
+            val homeLifecycle = LocalLifecycleOwner.current.lifecycle
+            DisposableEffect(Unit) {
+              val here = java.util.concurrent.atomic.AtomicBoolean(true)
+              SpotifyWaker.onHomeShown(context) {
+                here.get() && calling.value == null &&
+                    homeLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+              }
+              onDispose { here.set(false) }
+            }
             val people = caller?.let { Calls.favourites(context).collectAsState().value }
             BackHandler(calling.value != null) { calling.value = null }
             HubScreen(

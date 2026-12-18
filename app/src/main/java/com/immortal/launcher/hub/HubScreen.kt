@@ -650,7 +650,7 @@ private fun Transport(
 
 /** Up to two lines, so a song's whole name fits beside its cover. */
 @Composable
-private fun Lines(text: String, size: Int, lineHeight: Float, weight: FontWeight = FontWeight.Normal) =
+internal fun Lines(text: String, size: Int, lineHeight: Float, weight: FontWeight = FontWeight.Normal) =
     Text(
         text,
         color = LocalHubColours.current.ink,

@@ -1766,6 +1766,7 @@ class PhotoFrameController(
 
   private fun fetchWebPhoto(): Bitmap? {
     credit = null
+    creditAbout = null
     // The chosen feed leads; the default chain stays behind it as the never-blank fallback.
     val chosen = chosenFeedSource()
     val chain =
@@ -1792,10 +1793,18 @@ class PhotoFrameController(
   private fun show(bmp: Bitmap) {
     faceRenderer.setCaption(null, null)
     controls?.state?.let {
-      // Name the photographer when the source asks for it; otherwise back to the feed's own name.
+      // Name the photographer when the source asks for it, under what the picture shows when that is known;
+      // otherwise back to the feed's own name.
       val by = credit
-      if (by != null) it.title = by
-      else if (it.title.startsWith("Photo by ")) it.title = ScreensaverConfig.feedLabel(settings.feed)
+      if (by != null) {
+        it.title = creditAbout ?: by
+        it.date = if (creditAbout != null) by else ""
+        creditTitle = it.title
+      } else if (creditTitle != null && it.title == creditTitle) {
+        it.title = ScreensaverConfig.feedLabel(settings.feed)
+        it.date = ""
+        creditTitle = null
+      }
       it.photo = true
       it.bright = isBright(bmp)
     }
@@ -2111,6 +2120,10 @@ class PhotoFrameController(
   private var unsplashIdx = 0
   /** Who took the photo now showing, when the source asks for them to be named. */
   private var credit: String? = null
+  /** What the photo now showing is of, when its source says. */
+  private var creditAbout: String? = null
+  /** The title the credit last put up, so it can be taken down again. */
+  private var creditTitle: String? = null
 
   /** Unsplash's winter pictures when it has a key here, kept for a day; null without one. */
   private fun unsplashWinterBitmap(): Bitmap? {
@@ -2142,7 +2155,10 @@ class PhotoFrameController(
     }
     val photo = unsplash[unsplashIdx % unsplash.size]
     unsplashIdx++
-    return downloadBitmap(photo.url)?.also { credit = photo.credit() }
+    return downloadBitmap(photo.url)?.also {
+      credit = photo.credit()
+      creditAbout = photo.about
+    }
   }
 
   /** Snow and Christmas: from Unsplash with a key, otherwise Wikimedia Commons ([com.immortal.launcher.hub.WinterPhotos]). */

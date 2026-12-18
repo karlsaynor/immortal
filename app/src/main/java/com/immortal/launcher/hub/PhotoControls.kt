@@ -322,7 +322,7 @@ private fun About(s: PhotoState) {
               Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val title = scenery?.title ?: s.title
                 val line = scenery?.line ?: s.date
-                if (title.isNotEmpty()) Label(title, 30, 1.15f, FontWeight.SemiBold, clip = true)
+                if (title.isNotEmpty()) Lines(title, 30, 1.15f, FontWeight.SemiBold)
                 if (line.isNotEmpty()) Label(line, 24, 1.35f, clip = true)
               }
           scenery?.action?.let {

@@ -30,7 +30,8 @@ object UnsplashWinter {
 
   private const val DAY = 24 * 3_600_000L
 
-  data class Photo(val url: String, val by: String) {
+  /** [about] is what the picture shows, when Unsplash knows. */
+  data class Photo(val url: String, val by: String, val about: String? = null) {
     /** Unsplash asks that the photographer is named wherever a picture is shown. */
     fun credit() = "Photo by $by on Unsplash"
   }
@@ -48,22 +49,33 @@ object UnsplashWinter {
       val urls = p.optJSONObject("urls") ?: return@mapNotNull null
       val raw = urls.optString("raw")
       val url = if (raw.isNotBlank()) "$raw&w=$width&fit=max&q=80" else urls.optString("regular")
-      if (url.isBlank()) null else Photo(url, p.optJSONObject("user")?.optString("name").orEmpty().ifBlank { "Unsplash" })
+      if (url.isBlank()) null
+      else Photo(url, p.optJSONObject("user")?.optString("name").orEmpty().ifBlank { "Unsplash" }, about(p))
     }
+  }
+
+  /** The photographer's own words when short enough for one line, else Unsplash's plain description. */
+  private fun about(p: JSONObject): String? {
+    fun text(key: String) =
+        p.optString(key).takeUnless { p.isNull(key) }?.replace(Regex("\\s+"), " ")?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }
+    val own = text("description")?.takeIf { it.length <= 60 }
+    return (own ?: text("alt_description"))?.replaceFirstChar { it.uppercaseChar() }
   }
 
   fun keep(photos: List<Photo>, fetchedAt: Long): String =
       JSONObject()
           .put("at", fetchedAt)
-          .put("photos", JSONArray(photos.map { JSONObject().put("url", it.url).put("by", it.by) }))
+          .put("photos", JSONArray(photos.map { JSONObject().put("url", it.url).put("by", it.by).put("about", it.about ?: "") }))
           .toString()
 
   fun kept(text: String): Pair<List<Photo>, Long> =
       runCatching {
             val o = JSONObject(text)
             val a = o.getJSONArray("photos")
-            (0 until a.length()).map { a.getJSONObject(it).let { p -> Photo(p.getString("url"), p.getString("by")) } } to
-                o.getLong("at")
+            val photos = (0 until a.length()).map { a.getJSONObject(it) }
+            // Kept before descriptions were: ask again, so they arrive.
+            photos.map { p -> Photo(p.getString("url"), p.getString("by"), p.optString("about").ifBlank { null }) } to
+                (if (photos.any { !it.has("about") }) 0L else o.getLong("at"))
           }
           .getOrDefault(emptyList<Photo>() to 0L)
 

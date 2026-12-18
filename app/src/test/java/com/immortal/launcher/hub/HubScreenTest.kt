@@ -471,6 +471,28 @@ class HubScreenTest : HubPictures() {
 
   @Test fun landscape_photo() = photos("landscape-photo") { open = true }
 
+  @Test
+  fun aLongDescription_wrapsRatherThanBeingCut() {
+    val s =
+        PhotoState(PhotoActions()).apply {
+          open = true
+          title = "An empty road with mountains in the background"
+          date = "Photo by Christopher Izquierdo on Unsplash"
+        }
+    compose.setContent { PhotoOverlay(s) }
+    val node = compose.onNodeWithText("An empty road with mountains in the background").fetchSemanticsNode()
+    val result = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+    node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(result)
+    assertFalse("the description was cut", result.single().hasVisualOverflow)
+  }
+
+  @Test fun landscape_photoDescribed() =
+      photos("landscape-photo-described") {
+        open = true
+        title = "An empty road with mountains in the background"
+        date = "Photo by Christopher Izquierdo on Unsplash"
+      }
+
   @Test fun landscape_photoHidden() = photos("landscape-photo-hidden") { open = true; hidden = 1; paused = true }
 
   @Test fun landscape_photoPair() = photos("landscape-photo-pair", pair = true) { open = true }

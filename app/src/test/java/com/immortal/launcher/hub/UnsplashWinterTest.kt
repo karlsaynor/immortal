@@ -55,6 +55,30 @@ class UnsplashWinterTest {
   }
 
   @Test
+  fun eachPicture_saysWhatItShows_whenUnsplashKnows() {
+    val json =
+        """
+        {"results":[
+          {"urls":{"regular":"https://r/1"},"user":{"name":"A"},"description":"Christmas market in Vienna","alt_description":"people walking"},
+          {"urls":{"regular":"https://r/2"},"user":{"name":"B"},"description":null,"alt_description":"snow covered pine trees during daytime."},
+          {"urls":{"regular":"https://r/3"},"user":{"name":"C"},"description":"${"Very long story ".repeat(10)}","alt_description":"a frosty field"},
+          {"urls":{"regular":"https://r/4"},"user":{"name":"D"},"description":"  ","alt_description":null}
+        ]}
+        """
+    assertEquals(
+        listOf("Christmas market in Vienna", "Snow covered pine trees during daytime", "A frosty field", null),
+        UnsplashWinter.photos(json, 1600).map { it.about })
+  }
+
+  @Test
+  fun aListKeptBeforeDescriptions_isAskedForAgain() {
+    val old = """{"at":1000,"photos":[{"url":"https://r/1","by":"Ana"}]}"""
+    assertEquals(0L, UnsplashWinter.kept(old).second)
+    val photos = listOf(UnsplashWinter.Photo("https://r/1", "Ana", "Snowy hills"), UnsplashWinter.Photo("https://r/2", "Bo"))
+    assertEquals(photos to 5L, UnsplashWinter.kept(UnsplashWinter.keep(photos, 5L)))
+  }
+
+  @Test
   fun theList_isKept_andAskedForAgainOnlyAfterADay() {
     val photos = listOf(UnsplashWinter.Photo("https://r/1", "Ana"), UnsplashWinter.Photo("https://r/2", "Bo"))
     val kept = UnsplashWinter.keep(photos, fetchedAt = 1_000L)

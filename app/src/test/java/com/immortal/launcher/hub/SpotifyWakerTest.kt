@@ -36,7 +36,7 @@ class SpotifyWakerTest {
   }
 
   @Test
-  fun onlyOnce_eachTimeTheLauncherStarts() {
+  fun notAgain_whileItStillSharesOrWithinHalfAnHour() {
     val w = waker()
     w.onHomeShown()
     later!!()
@@ -45,11 +45,84 @@ class SpotifyWakerTest {
     assertEquals(listOf("spotify", "home"), did)
   }
 
+  // Later in the day: Spotify can fall quiet while it still runs.
+  private var clock = 0L
+  private var sharing = false
+  private var front = true
+  private val jobs = mutableListOf<Pair<Long, () -> Unit>>()
+
+  private fun dayWaker() =
+      SpotifyWaker(
+          installed = { true },
+          night = { false },
+          openSpotify = { did += "spotify" },
+          backHome = { did += "home" },
+          after = { ms, then -> jobs += ms to then },
+          sharing = { sharing },
+          nudge = { did += "nudge" },
+          now = { clock },
+          homeInFront = { front })
+
+  private fun runJobs() {
+    while (jobs.isNotEmpty()) jobs.removeAt(0).second()
+  }
+
+  private fun startedAndSettled(): SpotifyWaker {
+    val w = dayWaker()
+    w.onHomeShown()
+    runJobs()
+    did.clear()
+    return w
+  }
+
+  @Test
+  fun quietAfterHalfAnHour_aNudgeInTheBackgroundFirst() {
+    val w = startedAndSettled()
+    clock += 31 * 60_000L
+    w.onHomeShown()
+    assertEquals(listOf("nudge"), did)
+    assertEquals(5_000L, jobs.single().first)
+    sharing = true // the nudge was enough
+    runJobs()
+    assertEquals(listOf("nudge"), did)
+  }
+
+  @Test
+  fun stillQuietAfterTheNudge_spotifyIsOpenedForAMoment() {
+    val w = startedAndSettled()
+    clock += 31 * 60_000L
+    w.onHomeShown()
+    runJobs()
+    assertEquals(listOf("nudge", "spotify", "home"), did)
+  }
+
+  @Test
+  fun neverOpenedOverSomethingElse() {
+    val w = startedAndSettled()
+    clock += 31 * 60_000L
+    w.onHomeShown()
+    front = false // the month, a call, the screensaver
+    runJobs()
+    assertEquals(listOf("nudge"), did)
+  }
+
+  @Test
+  fun whileItShares_orTooSoon_nothing() {
+    val w = startedAndSettled()
+    clock += 10 * 60_000L
+    w.onHomeShown()
+    assertEquals(emptyList<String>(), did)
+    clock += 40 * 60_000L
+    sharing = true
+    w.onHomeShown()
+    assertEquals(emptyList<String>(), did)
+  }
+
   @Test
   fun notAtNight_butWhenHomeIsNextShownInTheDay() {
     var night = true
     val w =
-        SpotifyWaker({ true }, { night }, { did += "spotify" }, { did += "home" }) { _, then -> later = then }
+        SpotifyWaker({ true }, { night }, { did += "spotify" }, { did += "home" }, after = { _, then -> later = then })
     w.onHomeShown()
     assertEquals(emptyList<String>(), did)
     night = false
