@@ -7,6 +7,22 @@
 
 package com.immortal.launcher.hub
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -145,22 +161,22 @@ fun MonthScreen(light: Boolean, view: MonthView, actions: MonthActions) {
           Column(Modifier.width(700.dp).fillMaxHeight()) {
             Navigation(actions.onBack, actions.onHome)
             Spacer(Modifier.height(24.dp))
-            Heading(view, actions)
+            Box(Modifier.arriving(0)) { Heading(view, actions) }
             Spacer(Modifier.height(20.dp))
-            Grid(view, actions, cell = 76.dp)
+            Box(Modifier.arriving(1)) { Grid(view, actions, cell = 76.dp) }
           }
           Box(Modifier.padding(horizontal = 44.dp).width(2.dp).fillMaxHeight().background(colours.line))
-          Agenda(view, Modifier.weight(1f).padding(top = 116.dp))
+          Agenda(view, Modifier.weight(1f).padding(top = 116.dp).arriving(2))
         }
       } else {
         Column(Modifier.fillMaxSize().padding(start = 52.dp, top = 36.dp, end = 52.dp, bottom = 36.dp)) {
           Navigation(actions.onBack, actions.onHome)
           Spacer(Modifier.height(28.dp))
-          Heading(view, actions)
+          Box(Modifier.arriving(0)) { Heading(view, actions) }
           Spacer(Modifier.height(20.dp))
-          Grid(view, actions, cell = 88.dp)
+          Box(Modifier.arriving(1)) { Grid(view, actions, cell = 88.dp) }
           Box(Modifier.padding(vertical = 36.dp).fillMaxWidth().height(2.dp).background(colours.line))
-          Agenda(view, Modifier.weight(1f))
+          Agenda(view, Modifier.weight(1f).arriving(2))
         }
       }
     }
@@ -170,7 +186,9 @@ fun MonthScreen(light: Boolean, view: MonthView, actions: MonthActions) {
 @Composable
 private fun Heading(view: MonthView, actions: MonthActions) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Label(monthTitle(view.year, view.month), 44, 1.15f, FontWeight.Light, modifier = Modifier.weight(1f))
+    Swap(view.year to view.month, { it }, modifier = Modifier.weight(1f)) { (y, m) ->
+      Label(monthTitle(y, m), 44, 1.15f, FontWeight.Light)
+    }
     IconButton("Previous month", HubIcon.Back, 76.dp) { actions.onMonth(-1) }
     IconButton("Next month", HubIcon.Forward, 76.dp) { actions.onMonth(1) }
   }
@@ -187,14 +205,42 @@ private fun Grid(view: MonthView, actions: MonthActions, cell: Dp) {
         Box(Modifier.weight(1f), Alignment.Center) { Label(it, 20, 1.3f, FontWeight.Medium, colour = c.inkMuted) }
       }
     }
-    monthGrid(view.year, view.month, view.today).chunked(7).forEach { week ->
-      Row(Modifier.fillMaxWidth()) {
-        week.forEach { cellView ->
-          val on = view.events?.let { eventsOn(cellView.day, it, view.zone).size } ?: 0
-          DayCell(cellView, cellView.day == view.chosen, on, cell, Modifier.weight(1f)) { actions.onDay(cellView.day) }
+    // A swipe turns the month: to the left for the next, to the right for the one before.
+    val turn by rememberUpdatedState(actions.onMonth)
+    var dragged by remember { mutableStateOf(0f) }
+    AnimatedContent(
+        view.year * 12 + view.month,
+        Modifier.fillMaxWidth().testTag("month-days").pointerInput(Unit) {
+          detectHorizontalDragGestures(
+              onDragStart = { dragged = 0f },
+              onDragEnd = {
+                if (abs(dragged) > 48.dp.toPx()) turn(if (dragged < 0) 1 else -1)
+                dragged = 0f
+              },
+              onDragCancel = { dragged = 0f }) { change, amount ->
+                change.consume()
+                dragged += amount
+              }
+        },
+        transitionSpec = {
+          val forward = targetState > initialState
+          (slideInHorizontally(tween(300)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(240))) togetherWith
+              (slideOutHorizontally(tween(300)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(160)))
+        },
+        label = "month") { shown ->
+          Column {
+            monthGrid(shown / 12, shown % 12, view.today).chunked(7).forEach { week ->
+              Row(Modifier.fillMaxWidth()) {
+                week.forEach { cellView ->
+                  val on = view.events?.let { eventsOn(cellView.day, it, view.zone).size } ?: 0
+                  DayCell(cellView, cellView.day == view.chosen, on, cell, Modifier.weight(1f)) {
+                    actions.onDay(cellView.day)
+                  }
+                }
+              }
+            }
+          }
         }
-      }
-    }
   }
 }
 
@@ -213,11 +259,14 @@ private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, mod
         onClick { onPress(); true }
       },
       Alignment.Center) {
+        val ring by animateColorAsState(if (chosen && !cell.today) c.ink else c.ink.copy(alpha = 0f), tween(220), label = "ring")
+        val grow by animateFloatAsState(if (chosen && !cell.today) 1f else 0.82f, tween(260), label = "grow")
         Box(
             Modifier.size(60.dp)
                 .clip(CircleShape)
                 .background(if (cell.today) c.accent else Color.Transparent)
-                .border(2.dp, if (chosen && !cell.today) c.ink else Color.Transparent, CircleShape),
+                .graphicsLayer { if (!cell.today) { scaleX = grow; scaleY = grow } }
+                .border(2.dp, ring, CircleShape),
             Alignment.Center) {
               Label(
                   "${cell.day.day}",
@@ -244,8 +293,21 @@ private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, mod
 
 @Composable
 private fun Agenda(view: MonthView, modifier: Modifier) {
+  AnimatedContent(
+      view.chosen,
+      modifier,
+      transitionSpec = {
+        val later = targetState.calendar().timeInMillis > initialState.calendar().timeInMillis
+        (slideInVertically(tween(300)) { if (later) 24 else -24 } + fadeIn(tween(260, 60))) togetherWith
+            fadeOut(tween(140))
+      },
+      label = "day") { chosen -> DayAgenda(view.copy(chosen = chosen)) }
+}
+
+@Composable
+private fun DayAgenda(view: MonthView) {
   val c = LocalHubColours.current
-  Column(modifier.verticalScroll(rememberScrollState())) {
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     Label(dayTitle(view.chosen), 34, 1.2f, FontWeight.Medium)
     Spacer(Modifier.height(24.dp))
     val events = view.events

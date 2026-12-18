@@ -1760,6 +1760,7 @@ class PhotoFrameController(
         ScreensaverConfig.FEED_ARTIC -> "artic" to ::articBitmap
         ScreensaverConfig.FEED_WIKIMEDIA -> "wikimedia" to ::wikimediaBitmap
         ScreensaverConfig.FEED_APOD -> "apod" to ::apodBitmap
+        ScreensaverConfig.FEED_WINTER -> "winter" to ::winterBitmap
         else -> null
       }
 
@@ -2098,6 +2099,27 @@ class PhotoFrameController(
    * category. The file list is fetched once per session (then shuffled and cycled),
    * so steady state is just a thumbnail download from Wikimedia's upload CDN.
    */
+  private var winterUrls: List<String> = emptyList()
+  private var winterIdx = 0
+
+  /** Snow and Christmas from Wikimedia Commons ([com.immortal.launcher.hub.WinterPhotos]). */
+  private fun winterBitmap(): Bitmap? {
+    if (winterUrls.isEmpty()) {
+      val width = context.resources.displayMetrics.widthPixels.coerceIn(640, 1920)
+      winterUrls =
+          com.immortal.launcher.hub.WinterPhotos.CATEGORIES.flatMap { category ->
+                runCatching { com.immortal.launcher.hub.WinterPhotos.urls(httpGet(com.immortal.launcher.hub.WinterPhotos.query(category, width))) }
+                    .getOrDefault(emptyList())
+              }
+              .distinct()
+              .shuffled()
+    }
+    if (winterUrls.isEmpty()) return null
+    val url = winterUrls[winterIdx % winterUrls.size]
+    winterIdx++
+    return downloadBitmap(url)
+  }
+
   private fun wikimediaBitmap(): Bitmap? {
     if (wikimediaUrls.isEmpty()) wikimediaUrls = fetchWikimediaUrls()
     if (wikimediaUrls.isEmpty()) return null

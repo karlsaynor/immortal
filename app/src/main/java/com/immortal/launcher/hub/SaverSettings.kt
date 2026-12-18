@@ -528,7 +528,12 @@ internal fun SaverSettings(
                     .putExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, view.tab == SaverTab.Night))
           },
           onAlbum = {
-            ScreensaverConfig.setSource(context, it.id)
+            when {
+              it.id == WINTER -> ScreensaverConfig.setFeed(context, ScreensaverConfig.FEED_WINTER)
+              it.id == ScreensaverConfig.SOURCE_DEFAULT && settings.feed == ScreensaverConfig.FEED_WINTER ->
+                  ScreensaverConfig.setFeed(context, ScreensaverConfig.FEED_PICSUM)
+              else -> ScreensaverConfig.setSource(context, it.id)
+            }
             looks++
           },
           onAdd = { context.startActivity(Intent(context, ScreensaverSourcesActivity::class.java)) },
@@ -554,6 +559,9 @@ private fun startAfter(context: Context): Int? =
     Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 0)
         .takeIf { it > 0 }
         ?.div(1000)
+
+/** The album that is the online winter feed rather than a source of its own. */
+private const val WINTER = "winter"
 
 /** Each place photos have been set up to come from, the chosen one or not, and then the scenery. */
 internal fun albumsOf(s: ScreensaverConfig.Settings): List<SaverAlbum> {
@@ -597,9 +605,11 @@ internal fun albumsOf(s: ScreensaverConfig.Settings): List<SaverAlbum> {
               s.usesWebUrl,
               "Web page",
               Uri.parse(s.webUrl.orEmpty()).host.orEmpty()))
+  val online = others.none { it.chosen }
+  val winter = s.feed == ScreensaverConfig.FEED_WINTER
   return others +
-      SaverAlbum(
-          ScreensaverConfig.SOURCE_DEFAULT, "Scenery", "A new photo each time", null, others.none { it.chosen })
+      SaverAlbum(ScreensaverConfig.SOURCE_DEFAULT, "Scenery", "A new photo each time", null, online && !winter) +
+      SaverAlbum(WINTER, "Winter", "Snow, frost and Christmas", null, online && winter)
 }
 
 private fun scenery(context: Context): ImageBitmap? =

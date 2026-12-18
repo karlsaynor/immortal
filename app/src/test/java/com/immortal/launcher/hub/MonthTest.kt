@@ -10,7 +10,11 @@ package com.immortal.launcher.hub
 import android.app.Application
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import com.immortal.launcher.CalendarFeed
 import java.util.Calendar
 import java.util.TimeZone
@@ -82,6 +86,17 @@ class MonthTest : HubPictures() {
   @Test
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
   fun picture_upright() = check("month-upright") { MonthScreen(true, view(), MonthActions()) }
+
+  @Test
+  fun swipingTheDates_turnsTheMonth() {
+    var turned = 0
+    compose.setContent { MonthScreen(true, view(), MonthActions(onMonth = { turned += it })) }
+    compose.onNodeWithTag("month-days").performTouchInput { swipeLeft() }
+    assertEquals(1, turned)
+    compose.onNodeWithTag("month-days").performTouchInput { swipeRight() }
+    compose.onNodeWithTag("month-days").performTouchInput { swipeRight() }
+    assertEquals(-1, turned)
+  }
 
   @Test
   fun choosingADay_andTurningTheMonth() {

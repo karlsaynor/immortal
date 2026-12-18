@@ -97,12 +97,14 @@ object ScreensaverConfig {
   const val FEED_ARTIC = "artic" // Art Institute of Chicago
   const val FEED_WIKIMEDIA = "wikimedia" // Wikimedia Picture of the Day
   const val FEED_APOD = "apod" // NASA Astronomy Picture of the Day (DEMO_KEY)
-  val FEEDS = listOf(FEED_PICSUM, FEED_MET, FEED_ARTIC, FEED_WIKIMEDIA, FEED_APOD)
+  const val FEED_WINTER = "winter" // Snow and Christmas from Wikimedia Commons (fork)
+  val FEEDS = listOf(FEED_PICSUM, FEED_MET, FEED_ARTIC, FEED_WIKIMEDIA, FEED_APOD, FEED_WINTER)
   fun feedLabel(feed: String): String = when (feed) {
     FEED_MET -> "The Met — art"
     FEED_ARTIC -> "Art Institute of Chicago"
     FEED_WIKIMEDIA -> "Wikimedia Picture of the Day"
     FEED_APOD -> "NASA Astronomy Picture"
+    FEED_WINTER -> "Winter and Christmas"
     else -> "Random photos (Picsum)"
   }
 
