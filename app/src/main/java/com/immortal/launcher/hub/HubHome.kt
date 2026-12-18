@@ -167,6 +167,8 @@ fun HubHome(
             MonthHome(light) { month.value = false }
           }
           Showing.Home -> {
+            // Spotify back after the launcher restarts, so the player can show what plays anywhere.
+            LaunchedEffect(Unit) { SpotifyWaker.onHomeShown(context) }
             val people = caller?.let { Calls.favourites(context).collectAsState().value }
             BackHandler(calling.value != null) { calling.value = null }
             HubScreen(

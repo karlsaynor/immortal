@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -273,21 +274,28 @@ private fun DayCell(cell: MonthCell, chosen: Boolean, events: Int, size: Dp, mod
                   26,
                   1.1f,
                   if (cell.today || chosen) FontWeight.SemiBold else FontWeight.Normal,
+                  modifier = Modifier.offset(y = if (events > 0) (-5).dp else 0.dp),
                   colour =
                       when {
                         cell.today -> c.onAccent
                         cell.inMonth -> c.ink
                         else -> c.inkMuted.copy(alpha = 0.5f)
                       })
+              // Something on that day: a dot just under the number, inside the ring.
+              if (events > 0) {
+                Box(
+                    Modifier.align(Alignment.Center)
+                        .offset(y = 17.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                              cell.today -> c.onAccent
+                              cell.inMonth -> c.accentText
+                              else -> c.inkMuted.copy(alpha = 0.5f)
+                            }))
+              }
             }
-        if (events > 0) {
-          Box(
-              Modifier.align(Alignment.BottomCenter)
-                  .padding(bottom = 2.dp)
-                  .size(7.dp)
-                  .clip(CircleShape)
-                  .background(if (cell.inMonth) c.accentText else c.inkMuted.copy(alpha = 0.5f)))
-        }
       }
 }
 

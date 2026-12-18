@@ -20,7 +20,25 @@ object WinterPhotos {
           "Featured_pictures_of_snow",
           "Quality_images_of_Christmas",
           "Featured_pictures_of_Christmas",
-          "Christmas_markets")
+          "Christmas_markets",
+          "Winter_landscapes")
+
+  private val WANTED =
+      Regex(
+          "snow|winter|frost|hoar|ice|icicle|frozen|glacier|mountain|alp|peak|summit|ridge|forest|wood|spruce|" +
+              "pine|fir|tree|lake|river|valley|landscape|sunrise|sunset|dawn|dusk|fog|mist|christmas|xmas|advent|" +
+              "nativity|bauble|decoration|illumination|lights|market|candle|holly|mistletoe|reindeer|sleigh",
+          RegexOption.IGNORE_CASE)
+
+  private val UNWANTED =
+      Regex(
+          "polic|militia|soldier|army|protest|parade|helicopter|airbus|aircraft|plane|train|station|railway|tram|" +
+              "bus|\\bcar\\b|truck|tractor|road|street|square|playground|car park|parking|tire|tyre|sodium|" +
+              "people|crowd|portrait|interior|uprising|memorial|monument|grave|cemetery|sign",
+          RegexOption.IGNORE_CASE)
+
+  /** Winter scenery or Christmas, by what its title says it is. */
+  fun suitable(title: String): Boolean = WANTED.containsMatchIn(title) && !UNWANTED.containsMatchIn(title)
 
   /** Up to 200 pictures from [category], each sized to [width] across. */
   fun query(category: String, width: Int): String =
@@ -35,7 +53,9 @@ object WinterPhotos {
         ?: return emptyList()
     val out = ArrayList<String>()
     for (key in pages.keys()) {
-      val info = pages.getJSONObject(key).optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+      val page = pages.getJSONObject(key)
+      if (!suitable(page.optString("title"))) continue
+      val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
       if (!info.optString("mime", "image/jpeg").startsWith("image/")) continue
       val url = info.optString("thumburl").ifBlank { info.optString("url") }
       if (url.isNotBlank()) out.add(url)

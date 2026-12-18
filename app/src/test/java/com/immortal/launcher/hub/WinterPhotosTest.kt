@@ -42,13 +42,35 @@ class WinterPhotosTest {
         """
         {"query":{"pages":{
           "1":{"title":"File:Snowy pines.jpg","imageinfo":[{"url":"https://u/full.jpg","thumburl":"https://u/1280.jpg","mime":"image/jpeg"}]},
-          "2":{"title":"File:Market.jpg","imageinfo":[{"url":"https://u/market.jpg","mime":"image/jpeg"}]},
+          "2":{"title":"File:Christmas market.jpg","imageinfo":[{"url":"https://u/market.jpg","mime":"image/jpeg"}]},
           "3":{"title":"File:Sledging.webm","imageinfo":[{"url":"https://u/s.webm","thumburl":"https://u/s.jpg","mime":"video/webm"}]},
-          "4":{"title":"File:Nothing.jpg"}
+          "4":{"title":"File:Nothing.jpg"},
+          "5":{"title":"File:Police in the square in snow.jpg","imageinfo":[{"url":"https://u/police.jpg","mime":"image/jpeg"}]}
         }}}
         """
     assertEquals(setOf("https://u/1280.jpg", "https://u/market.jpg"), WinterPhotos.urls(json).toSet())
     assertTrue(WinterPhotos.urls("not json").isEmpty())
+  }
+
+  /** Scenery and Christmas, not whatever else happened to be photographed in the snow. */
+  @Test
+  fun onlyWinterSceneryAndChristmas_areShown() {
+    listOf(
+            "File:Snow-covered spruce forest at dawn.jpg",
+            "File:Matterhorn from Riffelsee in winter.jpg",
+            "File:Hoarfrost on a beech branch.jpg",
+            "File:Christmas market in Strasbourg.jpg",
+            "File:Christmas tree and lights at Rockefeller Center.jpg")
+        .forEach { assertTrue(it, WinterPhotos.suitable(it)) }
+    listOf(
+            "File:Police officers on duty in the old town square in winter.jpg",
+            "File:2018-01-01 (173) ÖAMTC Christophorus 14 Airbus H135 in alpine operation in snow.jpg",
+            "File:Train station and village Boding in snow.jpg",
+            "File:January Uprising Square and Sosnowiec Główny Train Station at night with winter illumination.jpg",
+            "File:Playground with zip-line in the snow.jpg",
+            "File:Car tire tracks in snow under sodium light.jpg",
+            "File:IMG 4471.jpg")
+        .forEach { assertFalse(it, WinterPhotos.suitable(it)) }
   }
 
   private val scenery = ScreensaverConfig.Settings()
