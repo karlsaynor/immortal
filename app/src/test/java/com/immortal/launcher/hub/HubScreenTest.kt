@@ -23,6 +23,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
@@ -86,6 +87,28 @@ class HubScreenTest : HubPictures() {
 
   @Test fun landscape_devices() =
       check("landscape-devices", HubState(clock, true, rain, player, devices))
+
+  private val christmas =
+      player.copy(title = "Frosty the Snowman (with The Cass County Boys)", artist = "Gene Autry, Cass County Boys")
+
+  private fun showsWhole(text: String) {
+    val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+    compose.onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    val layout = layouts.single()
+    assertFalse("\"$text\" is cut short", layout.isLineEllipsized(layout.lineCount - 1))
+  }
+
+  /** The lights and plugs are there to reach, not to look at: the time and the music lead. */
+  @Test
+  fun theControls_stayQuiet_andTheSongShowsWhole() {
+    check("landscape-christmas", HubState(clock, true, rain, christmas, devices + devices.map { it.copy(id = it.id + "b") }))
+    val dial = compose.onAllNodesWithText("Kitchen", useUnmergedTree = true).fetchSemanticsNodes().first()
+    val each = generateSequence(dial) { it.parent }.first { SemanticsActions.OnClick in it.config }
+    assertTrue("the controls are ${each.size.height}px tall", each.size.height <= 170)
+    assertTrue("only ${each.size.width}px wide each, so seven show", each.size.width <= 175)
+    showsWhole(christmas.title)
+    showsWhole(christmas.artist)
+  }
 
   @Test fun landscape_dark() =
       check("landscape-dark", HubState(longClock, false, widest, longPlayer, devices))

@@ -159,7 +159,7 @@ private fun Landscape(state: HubState, actions: HubActions) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
             val c = state.clock
-            Label("${c.hour}:${c.minute}", 290, 0.8f, FontWeight.Light, spacing = -0.05f, modifier = Modifier.offset(x = (-14).dp))
+            Label("${c.hour}:${c.minute}", 250, 0.8f, FontWeight.Light, spacing = -0.05f, modifier = Modifier.offset(x = (-12).dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
               Label("${c.day} ${c.date}", 40, 1.2f)
               Moon(actions.onNight)
@@ -167,9 +167,9 @@ private fun Landscape(state: HubState, actions: HubActions) {
           }
           Swap(state.player, { it != null }, Alignment.TopEnd) { player ->
             if (player != null) {
-              Column(Modifier.width(448.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+              Column(Modifier.width(540.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 state.weather?.let { WeatherRow(it, actions.onWeather) }
-                Player(player, actions, artSize = 184.dp, row = false)
+                Player(player, actions, artSize = 160.dp, row = false)
               }
             } else {
               state.weather?.let {
@@ -179,7 +179,10 @@ private fun Landscape(state: HubState, actions: HubActions) {
             }
           }
         }
-        Devices(state.devices, actions, rows = 1, columns = 6, margin = 56.dp, face = 132.dp, glyph = 63.dp)
+        // Small enough to leave the time and the music room; still a full 96 to press.
+        Devices(
+            state.devices, actions, rows = 1, columns = 7, margin = 56.dp, face = 96.dp, glyph = 44.dp,
+            name = 22, state = 19)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -570,8 +573,8 @@ private fun Player(p: PlayerView, actions: HubActions, artSize: Dp, row: Boolean
         Column(Modifier.weight(1f)) {
           Swap(p, { it.title to it.artist }) {
             Column {
-              Label(it.title, 30, 1.15f, FontWeight.SemiBold, clip = true)
-              if (it.artist.isNotBlank()) Label(it.artist, 24, 1.25f, clip = true)
+              Lines(it.title, 28, 1.15f, FontWeight.SemiBold)
+              if (it.artist.isNotBlank()) Lines(it.artist, 23, 1.25f)
             }
           }
           Label(p.source, 21, 1.3f, colour = colours.inkMuted, clip = true)
@@ -627,6 +630,22 @@ private fun Transport(
   }
 }
 
+/** Up to two lines, so a song's whole name fits beside its cover. */
+@Composable
+private fun Lines(text: String, size: Int, lineHeight: Float, weight: FontWeight = FontWeight.Normal) =
+    Text(
+        text,
+        color = LocalHubColours.current.ink,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        style =
+            TextStyle(
+                fontFamily = Figtree,
+                fontSize = size.sp,
+                fontWeight = weight,
+                lineHeight = (size * lineHeight).sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false)))
+
 /** A small, quiet way to the night clock, beside the date. */
 @Composable
 private fun Moon(onPress: () -> Unit) {
@@ -666,6 +685,8 @@ private fun Devices(
     margin: Dp,
     face: Dp,
     glyph: Dp,
+    name: Int = 26,
+    state: Int = 22,
 ) {
   if (devices == null) {
     Spacer(Modifier.height(face))
@@ -687,7 +708,7 @@ private fun Devices(
       devices.chunked(columns).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
           row.forEach { d ->
-            Dial(d, face, glyph, Modifier.weight(1f), onHold = { actions.onDeviceHeld(d) }) {
+            Dial(d, face, glyph, Modifier.weight(1f), name = name, state = state, onHold = { actions.onDeviceHeld(d) }) {
               actions.onDevice(d)
             }
           }
@@ -721,7 +742,7 @@ private fun Devices(
                 },
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
               column.forEach { d ->
-                Dial(d, face, glyph, Modifier.width(each), onHold = { actions.onDeviceHeld(d) }) {
+                Dial(d, face, glyph, Modifier.width(each), name = name, state = state, onHold = { actions.onDeviceHeld(d) }) {
                   actions.onDevice(d)
                 }
               }
@@ -754,6 +775,8 @@ internal fun Dial(
     glyph: Dp,
     modifier: Modifier,
     gap: Dp = 12.dp,
+    name: Int = 26,
+    state: Int = 22,
     onHold: () -> Unit,
     onPress: () -> Unit,
 ) {
@@ -794,11 +817,11 @@ internal fun Dial(
                   1.4f,
                   ink)
             }
-        Spacer(Modifier.height(gap))
-        Label(d.name, 26, 1.2f, FontWeight.Medium, clip = true, modifier = Modifier.padding(horizontal = 6.dp))
+        Spacer(Modifier.height(if (face < 120.dp) gap - 2.dp else gap))
+        Label(d.name, name, 1.2f, FontWeight.Medium, clip = true, modifier = Modifier.padding(horizontal = 6.dp))
         Label(
             d.label,
-            22,
+            state,
             1.35f,
             if (on || offline) FontWeight.SemiBold else FontWeight.Normal,
             if (offline) c.offline else if (on) c.accentText else c.inkMuted)
