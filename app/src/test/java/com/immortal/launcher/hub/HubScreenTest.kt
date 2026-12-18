@@ -297,7 +297,7 @@ class HubScreenTest : HubPictures() {
 
   @Test
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
-  fun apps_portrait() = apps("apps-portrait", false, AppsView(showHidden = true))
+  fun apps_portrait() = apps("apps-portrait", false)
 
   @Test
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
@@ -318,17 +318,33 @@ class HubScreenTest : HubPictures() {
     compose.onNodeWithText("Spotify").performClick()
     compose.onNodeWithText("Get more").performClick()
     compose.onNodeWithText("Installer").assertDoesNotExist()
-    compose.onNodeWithText("Show 1 hidden app").performScrollTo().performClick()
-    compose.onNodeWithText("Installer").performScrollTo().performTouchInput { longClick() }
-    compose.onNodeWithText("Show in Apps").performClick()
-    compose.onNodeWithContentDescription("Close").performClick()
+    compose.onNodeWithText("Show 1 hidden app").assertDoesNotExist() // kept in Settings now
     compose.onNodeWithText("Chromium").performScrollTo().performTouchInput { longClick() }
     compose.onNodeWithText("Remove").assertDoesNotExist() // part of the Portal
     compose.onNodeWithContentDescription("Close").performClick()
     compose.onNodeWithText("Spotify").performTouchInput { longClick() }
     compose.onNodeWithText("Remove").performClick()
-    assertEquals(listOf("open Spotify", "more", "show Installer", "remove Spotify"), done)
+    assertEquals(listOf("open Spotify", "more", "remove Spotify"), done)
   }
+
+  @Test
+  fun hiddenApps_areKeptInSettings() {
+    val done = mutableListOf<String>()
+    val view = AppsView(settings = true)
+    compose.setContent {
+      AppsScreen(
+          AppsState(true, apps, setOf("app6")),
+          AppsActions(onHide = { app, hide -> done += "${if (hide) "hide" else "show"} ${app.name}" }),
+          view)
+    }
+    compose.onNodeWithText("Hidden apps").performScrollTo().performClick()
+    compose.onNodeWithText("Installer").assertIsDisplayed()
+    compose.onNodeWithText("Spotify").assertDoesNotExist()
+    compose.onNodeWithText("Show").performClick()
+    assertEquals(listOf("show Installer"), done)
+  }
+
+  @Test fun apps_hidden() = apps("apps-hidden", true, AppsView(settings = true, hiddenApps = true))
 
   @Test
   fun buttons_work() {

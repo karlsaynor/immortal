@@ -590,7 +590,7 @@ private fun Player(p: PlayerView, actions: HubActions, artSize: Dp, row: Boolean
         Column(Modifier.weight(1f)) {
           Swap(p, { it.title to it.artist }) {
             Column {
-              Lines(it.title, 28, 1.15f, FontWeight.SemiBold)
+              Lines(it.title, 29, 1.2f)
               if (it.artist.isNotBlank()) Lines(it.artist, 23, 1.25f)
             }
           }

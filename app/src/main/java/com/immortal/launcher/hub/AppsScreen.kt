@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -109,6 +110,7 @@ enum class SettingsLink(val title: String, val detail: String, val icon: HubIcon
   Portal("Portal settings", "Wi-Fi, sound, display and privacy", HubIcon.Sliders),
   Hub("Immortal settings", "Look, updates, remote and more", HubIcon.Refresh),
   Tools("Tools", "Timers, lamp, intercom and more", HubIcon.Clock),
+  HiddenApps("Hidden apps", "Apps kept out of the way", HubIcon.Hide),
   Android("Android settings", "Permissions and developer options", HubIcon.Apps),
 }
 
@@ -121,11 +123,12 @@ enum class SettingsStep(val from: SettingsStep? = null) {
 }
 
 /** Where someone is within Apps. */
-class AppsView(settings: Boolean = false, app: String? = null, showHidden: Boolean = false) {
+class AppsView(settings: Boolean = false, app: String? = null, hiddenApps: Boolean = false) {
   var settings by mutableStateOf(settings)
   /** The app whose sheet is open. */
   var app by mutableStateOf(app)
-  var showHidden by mutableStateOf(showHidden)
+  /** The page in Settings listing the hidden apps. */
+  var hiddenApps by mutableStateOf(hiddenApps)
   var step by mutableStateOf<SettingsStep?>(null)
   /** Kept while looking at the pages beyond it. */
   internal val saver = SaverSettingsView()
@@ -134,6 +137,7 @@ class AppsView(settings: Boolean = false, app: String? = null, showHidden: Boole
   fun back(): Boolean {
     when {
       app != null -> app = null
+      hiddenApps -> hiddenApps = false
       step != null -> step = step?.from
       settings -> settings = false
       else -> return false
@@ -169,9 +173,15 @@ fun AppsScreen(state: AppsState, actions: AppsActions, view: AppsView = remember
     val scale = designScale(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
     CompositionLocalProvider(
         LocalDensity provides Density(scale, fontScale = 1f), LocalHubColours provides colours) {
-          Swap(view.settings, { it }) { settings ->
-            if (settings) {
-              Page("Settings", actions, wide) { Links(state.links, wide, actions.onLink) }
+          Swap(view.settings to view.hiddenApps, { it }) { (settings, hiddenApps) ->
+            if (hiddenApps) {
+              Page("Hidden apps", actions, wide) { Hidden(state, actions) }
+            } else if (settings) {
+              Page("Settings", actions, wide) {
+                Links(state.links, wide) {
+                  if (it == SettingsLink.HiddenApps) view.hiddenApps = true else actions.onLink(it)
+                }
+              }
             } else {
               Page(
                   "Apps",
@@ -222,9 +232,9 @@ private fun Page(
 private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: Boolean) {
   val apps = state.apps ?: return
   val columns = if (wide) 6 else 4
-  val (hidden, shown) = apps.partition { it.id in state.hidden }
+  val shown = apps.filter { it.id !in state.hidden }
   // "Get more apps" takes the last place, as the next app would.
-  val tiles: List<HubApp?> = shown + (if (view.showHidden) hidden else emptyList()) + null
+  val tiles: List<HubApp?> = shown + null
   Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
     tiles.chunked(columns).forEach { row ->
       // Wider than its circle by this much each side, so that the circles meet the margins.
@@ -232,25 +242,52 @@ private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: B
         row.forEach { app ->
           if (app == null) MoreApps(actions.onMore)
           else
-              Tile(app.name, if (app in hidden) 0.5f else 1f, { view.app = app.id }, { actions.onOpen(app) }) {
-                app.icon?.let {
-                  Image(it, null, Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)))
-                }
-              }
+              AppTile(app, { view.app = app.id }) { actions.onOpen(app) }
         }
         repeat(columns - row.size) { Spacer(Modifier.width(TILE)) }
       }
     }
-    if (hidden.isNotEmpty()) {
-      Pill(
-          if (view.showHidden) "Put hidden apps away"
-          else "Show ${hidden.size} hidden ${if (hidden.size == 1) "app" else "apps"}",
-          HubIcon.Hide,
-          style = PillStyle.Plain,
-          modifier = Modifier.offset(x = (-28).dp)) {
-            view.showHidden = !view.showHidden
-          }
-    }
+  }
+}
+
+/** The app's icon filling its circle, the circle its own colour; on white when it has none. */
+@Composable
+private fun AppTile(app: HubApp, onHold: () -> Unit, onPress: () -> Unit) {
+  val icon = app.icon
+  val tint =
+      remember(icon) {
+        icon?.let {
+          val pixels = IntArray(it.width * it.height)
+          it.readPixels(pixels)
+          iconBackground(pixels, it.width, it.height)?.let(::Color)
+        }
+      }
+  Tile(app.name, onHold = onHold, onPress = onPress, circle = tint ?: Color.White) {
+    if (icon == null) return@Tile
+    if (tint != null) Image(icon, null, Modifier.size(CIRCLE).clip(CircleShape))
+    else Image(icon, null, Modifier.size(92.dp))
+  }
+}
+
+/** Every hidden app, each with a way back into Apps. */
+@Composable
+private fun Hidden(state: AppsState, actions: AppsActions) {
+  val c = LocalHubColours.current
+  val hidden = state.apps.orEmpty().filter { it.id in state.hidden }
+  if (hidden.isEmpty()) {
+    Label("Nothing is hidden. To hide an app, hold it in Apps.", 24, 1.4f, colour = c.inkMuted)
+    return
+  }
+  hidden.forEach { app ->
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 112.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+          app.icon?.let { Image(it, null, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))) }
+          Label(app.name, 26, 1.3f, FontWeight.Medium, clip = true, modifier = Modifier.weight(1f))
+          Pill("Show", HubIcon.Apps) { actions.onHide(app, false) }
+        }
+    Line()
   }
 }
 
@@ -269,6 +306,7 @@ private fun Tile(
     strength: Float = 1f,
     onHold: (() -> Unit)? = null,
     onPress: () -> Unit,
+    circle: Color = LocalHubColours.current.control,
     picture: @Composable () -> Unit,
 ) {
   Column(
@@ -279,7 +317,7 @@ private fun Tile(
       verticalArrangement = Arrangement.spacedBy(12.dp),
       horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(CIRCLE).background(LocalHubColours.current.control, CircleShape),
+            Modifier.size(CIRCLE).background(circle, CircleShape),
             contentAlignment = Alignment.Center) {
               picture()
             }
@@ -431,7 +469,9 @@ internal fun Apps(light: Boolean, view: AppsView, onHome: () -> Unit) {
           light,
           rememberApps(context),
           hidden,
-          remember { SettingsLink.entries.filter { it.intent(context) != null } }),
+          remember {
+            SettingsLink.entries.filter { it == SettingsLink.HiddenApps || it.intent(context) != null }
+          }),
       AppsActions(
           onBack = back,
           onHome = onHome,
@@ -504,6 +544,7 @@ private fun SettingsLink.intent(context: Context): Intent? =
       SettingsLink.Tools -> Intent(context, ToolsActivity::class.java)
       SettingsLink.Portal -> context.packageManager.getLaunchIntentForPackage(PORTAL_SETTINGS)
       SettingsLink.Android -> context.packageManager.getLaunchIntentForPackage(ANDROID_SETTINGS)
+      SettingsLink.HiddenApps -> null
     }
 
 /** Kept for the next time Apps opens, so it never starts blank. */
