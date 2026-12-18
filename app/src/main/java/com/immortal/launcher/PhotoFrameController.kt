@@ -1765,6 +1765,7 @@ class PhotoFrameController(
       }
 
   private fun fetchWebPhoto(): Bitmap? {
+    credit = null
     // The chosen feed leads; the default chain stays behind it as the never-blank fallback.
     val chosen = chosenFeedSource()
     val chain =
@@ -1791,6 +1792,10 @@ class PhotoFrameController(
   private fun show(bmp: Bitmap) {
     faceRenderer.setCaption(null, null)
     controls?.state?.let {
+      // Name the photographer when the source asks for it; otherwise back to the feed's own name.
+      val by = credit
+      if (by != null) it.title = by
+      else if (it.title.startsWith("Photo by ")) it.title = ScreensaverConfig.feedLabel(settings.feed)
       it.photo = true
       it.bright = isBright(bmp)
     }
@@ -2102,8 +2107,47 @@ class PhotoFrameController(
   private var winterUrls: List<String> = emptyList()
   private var winterIdx = 0
 
-  /** Snow and Christmas from Wikimedia Commons ([com.immortal.launcher.hub.WinterPhotos]). */
+  private var unsplash: List<com.immortal.launcher.hub.UnsplashWinter.Photo> = emptyList()
+  private var unsplashIdx = 0
+  /** Who took the photo now showing, when the source asks for them to be named. */
+  private var credit: String? = null
+
+  /** Unsplash's winter pictures when it has a key here, kept for a day; null without one. */
+  private fun unsplashWinterBitmap(): Bitmap? {
+    val key =
+        context.getSharedPreferences("immortal_screensaver", Context.MODE_PRIVATE).getString("unsplash_key", null)
+    if (key.isNullOrBlank()) return null
+    val u = com.immortal.launcher.hub.UnsplashWinter
+    val file = java.io.File(context.cacheDir, "unsplash-winter.json")
+    val now = System.currentTimeMillis()
+    if (unsplash.isEmpty()) {
+      val (photos, at) = runCatching { u.kept(file.readText()) }.getOrDefault(emptyList<com.immortal.launcher.hub.UnsplashWinter.Photo>() to 0L)
+      unsplash = if (u.stale(at, now)) emptyList() else photos.shuffled()
+    }
+    if (unsplash.isEmpty()) {
+      val width = context.resources.displayMetrics.widthPixels.coerceIn(1280, 2048)
+      val found =
+          u.SEARCHES.flatMap { words ->
+                runCatching {
+                      u.photos(
+                          httpGet(u.search(words, width), mapOf("Authorization" to "Client-ID $key", "Accept-Version" to "v1")),
+                          width)
+                    }
+                    .getOrDefault(emptyList())
+              }
+              .distinctBy { it.url }
+      if (found.isEmpty()) return null
+      runCatching { file.writeText(u.keep(found, now)) }
+      unsplash = found.shuffled()
+    }
+    val photo = unsplash[unsplashIdx % unsplash.size]
+    unsplashIdx++
+    return downloadBitmap(photo.url)?.also { credit = photo.credit() }
+  }
+
+  /** Snow and Christmas: from Unsplash with a key, otherwise Wikimedia Commons ([com.immortal.launcher.hub.WinterPhotos]). */
   private fun winterBitmap(): Bitmap? {
+    unsplashWinterBitmap()?.let { return it }
     if (winterUrls.isEmpty()) {
       val width = context.resources.displayMetrics.widthPixels.coerceIn(640, 1920)
       winterUrls =
@@ -2266,11 +2310,12 @@ class PhotoFrameController(
   }
 
   // --- data -------------------------------------------------------------------
-  private fun httpGet(spec: String): String {
+  private fun httpGet(spec: String, headers: Map<String, String> = emptyMap()): String {
     val c = URL(spec).openConnection() as HttpURLConnection
     c.connectTimeout = 8000
     c.readTimeout = 8000
     c.setRequestProperty("User-Agent", USER_AGENT)
+    headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
     return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
   }
 
