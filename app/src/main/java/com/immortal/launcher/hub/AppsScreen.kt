@@ -162,6 +162,8 @@ data class AppsActions(
     val onRemove: (HubApp) -> Unit = {},
     val onMore: () -> Unit = {},
     val onLink: (SettingsLink) -> Unit = {},
+    val onCalendar: () -> Unit = {},
+    val onWeather: () -> Unit = {},
 )
 
 /** Every app, and the one page that leads to all the settings. Stateless apart from [view]. */
@@ -234,13 +236,15 @@ private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: B
   val columns = if (wide) 6 else 4
   val shown = apps.filter { it.id !in state.hidden }
   // "Get more apps" takes the last place, as the next app would.
-  val tiles: List<HubApp?> = shown + null
+  val tiles: List<HubApp?> = listOf(HubApp(OWN_CALENDAR, "Calendar", null), HubApp(OWN_WEATHER, "Weather", null)) + shown + null
   Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
     tiles.chunked(columns).forEach { row ->
       // Wider than its circle by this much each side, so that the circles meet the margins.
       Row(Modifier.bleed((TILE - CIRCLE) / 2).fillMaxWidth(), Arrangement.SpaceBetween) {
         row.forEach { app ->
           if (app == null) MoreApps(actions.onMore)
+          else if (app.id == OWN_CALENDAR) Own("Calendar", HubIcon.Calendar, actions.onCalendar)
+          else if (app.id == OWN_WEATHER) Own("Weather", HubIcon.SunCloud, actions.onWeather)
           else
               AppTile(app, { view.app = app.id }) { actions.onOpen(app) }
         }
@@ -290,6 +294,16 @@ private fun Hidden(state: AppsState, actions: AppsActions) {
         }
     Line()
   }
+}
+
+private const val OWN_CALENDAR = "hub:calendar"
+private const val OWN_WEATHER = "hub:weather"
+
+/** One of the hub's own screens, in its own colours. */
+@Composable
+private fun Own(name: String, icon: HubIcon, onPress: () -> Unit) {
+  val c = LocalHubColours.current
+  Tile(name, onPress = onPress, circle = c.accent) { HubGlyph(icon, 60.dp, 1.5f, c.onAccent) }
 }
 
 private val TILE = 174.dp
@@ -431,7 +445,13 @@ internal fun TimeUp(light: Boolean, onStop: () -> Unit) {
 // --- the Portal's side -----------------------------------------------------------
 
 @Composable
-internal fun Apps(light: Boolean, view: AppsView, onHome: () -> Unit) {
+internal fun Apps(
+    light: Boolean,
+    view: AppsView,
+    onHome: () -> Unit,
+    onCalendar: () -> Unit = {},
+    onWeather: () -> Unit = {},
+) {
   val context = LocalContext.current
   val back = { if (!view.back()) onHome() }
   BackHandler(onBack = back)
@@ -489,6 +509,8 @@ internal fun Apps(light: Boolean, view: AppsView, onHome: () -> Unit) {
           // Android asks before anything goes.
           onRemove = { open(Intent(Intent.ACTION_DELETE, Uri.parse("package:${it.id}"))) },
           onMore = { open(Intent(context, StoreActivity::class.java)) },
+          onCalendar = onCalendar,
+          onWeather = onWeather,
           onLink = {
             when (it) {
               SettingsLink.Screensaver -> view.step = SettingsStep.Screensaver

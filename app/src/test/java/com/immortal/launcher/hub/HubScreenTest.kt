@@ -328,6 +328,19 @@ class HubScreenTest : HubPictures() {
   }
 
   @Test
+  fun calendarAndWeather_areAppsToo() {
+    val done = mutableListOf<String>()
+    compose.setContent {
+      AppsScreen(
+          AppsState(true, apps, setOf("app6")),
+          AppsActions(onCalendar = { done += "calendar" }, onWeather = { done += "weather" }))
+    }
+    compose.onNodeWithText("Calendar").performClick()
+    compose.onNodeWithText("Weather").performClick()
+    assertEquals(listOf("calendar", "weather"), done)
+  }
+
+  @Test
   fun hiddenApps_areKeptInSettings() {
     val done = mutableListOf<String>()
     val view = AppsView(settings = true)

@@ -154,7 +154,19 @@ fun HubHome(
       contentKey = { it.javaClass }) { screen ->
         when (screen) {
           Showing.TimeUp -> TimeUp(light) { TimerStore.stopRinging(context); TimerAlarm.stop(context) }
-          is Showing.Apps -> Apps(light, screen.view, { apps.value = null })
+          is Showing.Apps ->
+              Apps(
+                  light,
+                  screen.view,
+                  { apps.value = null },
+                  onCalendar = {
+                    apps.value = null
+                    month.value = true
+                  },
+                  onWeather = {
+                    apps.value = null
+                    forecast.value = true
+                  })
           is Showing.AllDevices -> House(screen.view, hub, devices, light) { house.value = null }
           Showing.Forecast -> {
             BackHandler { forecast.value = false }
