@@ -166,7 +166,8 @@ fun HubHome(
                   onWeather = {
                     apps.value = null
                     forecast.value = true
-                  })
+                  },
+                  weather = fresh)
           is Showing.AllDevices -> House(screen.view, hub, devices, light) { house.value = null }
           Showing.Forecast -> {
             BackHandler { forecast.value = false }

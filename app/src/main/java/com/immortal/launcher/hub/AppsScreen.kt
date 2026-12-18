@@ -152,6 +152,10 @@ data class AppsState(
     val apps: List<HubApp>?,
     val hidden: Set<String> = emptySet(),
     val links: List<SettingsLink> = SettingsLink.entries,
+    /** Today's short weekday and date, for the Calendar tile. */
+    val today: Pair<String, String>? = null,
+    /** The weather now, for the Weather tile. */
+    val weather: HubWeather? = null,
 )
 
 data class AppsActions(
@@ -243,8 +247,8 @@ private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: B
       Row(Modifier.bleed((TILE - CIRCLE) / 2).fillMaxWidth(), Arrangement.SpaceBetween) {
         row.forEach { app ->
           if (app == null) MoreApps(actions.onMore)
-          else if (app.id == OWN_CALENDAR) Own("Calendar", HubIcon.Calendar, actions.onCalendar)
-          else if (app.id == OWN_WEATHER) Own("Weather", HubIcon.SunCloud, actions.onWeather)
+          else if (app.id == OWN_CALENDAR) CalendarTile(state.today, actions.onCalendar)
+          else if (app.id == OWN_WEATHER) WeatherTile(state.weather, actions.onWeather)
           else
               AppTile(app, { view.app = app.id }) { actions.onOpen(app) }
         }
@@ -299,11 +303,32 @@ private fun Hidden(state: AppsState, actions: AppsActions) {
 private const val OWN_CALENDAR = "hub:calendar"
 private const val OWN_WEATHER = "hub:weather"
 
-/** One of the hub's own screens, in its own colours. */
+/** Today, as Home shows the date: the weekday small above a light, large number. */
 @Composable
-private fun Own(name: String, icon: HubIcon, onPress: () -> Unit) {
+private fun CalendarTile(today: Pair<String, String>?, onPress: () -> Unit) {
   val c = LocalHubColours.current
-  Tile(name, onPress = onPress, circle = c.accent) { HubGlyph(icon, 60.dp, 1.5f, c.onAccent) }
+  Tile("Calendar", onPress = onPress) {
+    if (today == null) HubGlyph(HubIcon.Calendar, 56.dp, 1.4f, c.ink)
+    else
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Label(today.first, 20, 1.2f, FontWeight.Medium, colour = c.accentText)
+          Label(today.second, 56, 1.0f, FontWeight.Light, spacing = -0.03f)
+        }
+  }
+}
+
+/** The sky now, as Home's weather line draws it, over the temperature. */
+@Composable
+private fun WeatherTile(w: HubWeather?, onPress: () -> Unit) {
+  val c = LocalHubColours.current
+  Tile("Weather", onPress = onPress) {
+    if (w == null) HubGlyph(HubIcon.SunCloud, 56.dp, 1.3f, c.ink)
+    else
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          HubGlyph(weatherIcon(w.code, w.day), 48.dp, 1.3f, c.ink)
+          Label("${w.temp}°", 34, 1.0f, FontWeight.Light, spacing = -0.03f)
+        }
+  }
 }
 
 private val TILE = 174.dp
@@ -451,6 +476,7 @@ internal fun Apps(
     onHome: () -> Unit,
     onCalendar: () -> Unit = {},
     onWeather: () -> Unit = {},
+    weather: HubWeather? = null,
 ) {
   val context = LocalContext.current
   val back = { if (!view.back()) onHome() }
@@ -490,9 +516,15 @@ internal fun Apps(
           light,
           rememberApps(context),
           hidden,
-          remember {
+          links = remember {
             SettingsLink.entries.filter { it == SettingsLink.HiddenApps || it.intent(context) != null }
-          }),
+          },
+          today =
+              java.util.Calendar.getInstance().let {
+                java.text.SimpleDateFormat("EEE", java.util.Locale.UK).format(it.time) to
+                    "${it.get(java.util.Calendar.DAY_OF_MONTH)}"
+              },
+          weather = weather),
       AppsActions(
           onBack = back,
           onHome = onHome,

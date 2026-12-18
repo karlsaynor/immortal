@@ -285,7 +285,7 @@ class HubScreenTest : HubPictures() {
           }
 
   private fun apps(name: String, light: Boolean, view: AppsView = AppsView()) =
-      check(name) { AppsScreen(AppsState(light, apps, setOf("app6")), AppsActions(), view) }
+      check(name) { AppsScreen(AppsState(light, apps, setOf("app6"), today = "Fri" to "18", weather = rain), AppsActions(), view) }
 
   @Test fun apps_landscape() = apps("apps-landscape", true)
 
@@ -338,6 +338,14 @@ class HubScreenTest : HubPictures() {
     compose.onNodeWithText("Calendar").performClick()
     compose.onNodeWithText("Weather").performClick()
     assertEquals(listOf("calendar", "weather"), done)
+  }
+
+  @Test
+  fun calendarAndWeather_showTodayAndTheSky_likeHome() {
+    compose.setContent { AppsScreen(AppsState(true, apps, setOf("app6"), today = "Fri" to "18", weather = rain), AppsActions()) }
+    compose.onNodeWithText("18", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("Fri", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("9°", useUnmergedTree = true).assertIsDisplayed()
   }
 
   @Test
