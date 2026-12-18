@@ -12,6 +12,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import com.immortal.launcher.PhotoFramePreviewActivity
+import java.util.Calendar
+import com.immortal.launcher.SleepScheduler
+import com.immortal.launcher.ScreensaverConfig
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -182,9 +185,11 @@ fun HubHome(
                     onWeather = { forecast.value = true },
                     onApps = { apps.value = AppsView() },
                     onNight = {
+                      val hours = ScreensaverConfig.load(context)
+                      val now = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }
                       context.startActivity(
                           Intent(context, PhotoFramePreviewActivity::class.java)
-                              .putExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, true))
+                              .putExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, moonShowsNight(hours, now)))
                     },
                     onDevice = { hub.value?.press(it.id) },
                     onDeviceHeld = { house.value = HouseView(device = it.id) },
@@ -380,3 +385,10 @@ internal fun rememberPlayer(context: Context): PlayerView? {
       progress = p.progressAt(now),
       art = remember(art) { art?.asImageBitmap() })
 }
+
+/**
+ * The moon on Home: the red night clock within the night hours set in the screensaver settings,
+ * whether or not they are switched on, and the screensaver outside them.
+ */
+internal fun moonShowsNight(hours: ScreensaverConfig.Settings, minuteOfDay: Int): Boolean =
+    SleepScheduler.inWindow(minuteOfDay, hours.overnightStartMin, hours.overnightEndMin)

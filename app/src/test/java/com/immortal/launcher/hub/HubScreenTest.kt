@@ -34,10 +34,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import android.content.Intent
 import com.immortal.launcher.PhotoFramePreviewActivity
+import com.immortal.launcher.ScreensaverConfig
 import com.immortal.launcher.TimerStore
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -179,13 +182,36 @@ class HubScreenTest : HubPictures() {
   fun theMoon_asksForTheNightClock_portrait() = pressingTheMoon_asksForTheNightClock()
 
   @Test
-  fun theMoon_opensTheRedNightClock_straightAway() {
+  fun theMoon_showsTheNightClock_onlyWithinTheNightHours_evenWithThemSwitchedOff() {
+    val hours = ScreensaverConfig.Settings(overnightEnabled = false, overnightStartMin = 22 * 60, overnightEndMin = 7 * 60)
+    assertTrue(moonShowsNight(hours, 23 * 60))
+    assertTrue(moonShowsNight(hours, 3 * 60))
+    assertFalse(moonShowsNight(hours, 7 * 60))
+    assertFalse(moonShowsNight(hours, 12 * 60))
+  }
+
+  private fun pressTheMoon(within: Boolean): Intent {
+    val context = compose.activity
+    val now = java.util.Calendar.getInstance().let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+    // An hour either side of now, or the hours well away from it.
+    ScreensaverConfig.setOvernightStartMin(context, if (within) now - 60 else now + 60)
+    ScreensaverConfig.setOvernightEndMin(context, if (within) now + 60 else now + 120)
     HubCache.weather = rain.copy(fetchedAt = System.currentTimeMillis()) // no network in tests
     compose.setContent { HubHome(mutableStateOf(null), onCall = {}) }
     compose.onNodeWithContentDescription("Night clock").performClick()
     val started = Shadows.shadowOf(compose.activity).nextStartedActivity
     assertEquals(PhotoFramePreviewActivity::class.java.name, started.component?.className)
-    assertTrue(started.getBooleanExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, false))
+    return started
+  }
+
+  @Test
+  fun theMoon_withinTheNightHours_opensTheRedNightClock() {
+    assertTrue(pressTheMoon(within = true).getBooleanExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, false))
+  }
+
+  @Test
+  fun theMoon_outsideTheNightHours_startsTheScreensaver() {
+    assertFalse(pressTheMoon(within = false).getBooleanExtra(PhotoFramePreviewActivity.EXTRA_NIGHT, false))
   }
 
   @Test fun landscape_withTheMoon() = check("landscape-moon", HubState(clock, false, rain, player, devices, "5 on"))
