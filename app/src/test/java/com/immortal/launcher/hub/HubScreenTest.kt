@@ -25,6 +25,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -108,6 +111,27 @@ class HubScreenTest : HubPictures() {
     assertTrue("only ${each.size.width}px wide each, so seven show", each.size.width <= 175)
     showsWhole(christmas.title)
     showsWhole(christmas.artist)
+  }
+
+  /** A rule sets the music apart from the weather, and goes with it. */
+  @Test
+  fun aRule_partsTheWeatherFromTheMusic_onlyWhileThereIsMusic() {
+    var music by mutableStateOf<PlayerView?>(player)
+    compose.setContent { HubScreen(HubState(clock, true, rain, music, devices), HubActions()) }
+    compose.onNodeWithTag("weather-music-rule").assertExists()
+    music = null
+    compose.waitForIdle()
+    compose.onNodeWithTag("weather-music-rule").assertDoesNotExist()
+  }
+
+  /** The controls sit down by the calls, leaving the open space under the time and music. */
+  @Test
+  fun theControls_sitDownByTheCalls() {
+    check("landscape-lower", HubState(clock, true, rain, player, devices))
+    val dial = compose.onAllNodesWithText("Kitchen", useUnmergedTree = true).fetchSemanticsNodes().first()
+    val bottom = generateSequence(dial) { it.parent }.first { SemanticsActions.OnClick in it.config }.boundsInRoot.bottom
+    val call = compose.onNodeWithText("Call").fetchSemanticsNode().boundsInRoot.top
+    assertTrue("${call - bottom}px between the controls and the calls", call - bottom <= 70)
   }
 
   @Test fun landscape_dark() =

@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -167,8 +168,12 @@ private fun Landscape(state: HubState, actions: HubActions) {
           }
           Swap(state.player, { it != null }, Alignment.TopEnd) { player ->
             if (player != null) {
-              Column(Modifier.width(540.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                state.weather?.let { WeatherRow(it, actions.onWeather) }
+              Column(Modifier.width(540.dp)) {
+                state.weather?.let {
+                  WeatherRow(it, actions.onWeather)
+                  // Sets the music apart from the weather; it goes when the music does.
+                  Box(Modifier.padding(vertical = 20.dp).testTag("weather-music-rule")) { Line() }
+                }
                 Player(player, actions, artSize = 160.dp, row = false)
               }
             } else {
@@ -179,11 +184,12 @@ private fun Landscape(state: HubState, actions: HubActions) {
             }
           }
         }
-        // Small enough to leave the time and the music room; still a full 96 to press.
-        Devices(
-            state.devices, actions, rows = 1, columns = 7, margin = 56.dp, face = 96.dp, glyph = 44.dp,
-            name = 22, state = 19)
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        // The controls sit down with the calls, leaving open space under the time and the music.
+        // Small enough to leave those room; still a full 96 to press.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+          Devices(
+              state.devices, actions, rows = 1, columns = 7, margin = 56.dp, face = 96.dp, glyph = 44.dp,
+              name = 22, state = 19)
           Line()
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.people.isNullOrEmpty()) Pill("Call", HubIcon.Phone, onPress = actions.onCall)
@@ -577,10 +583,11 @@ private fun Player(p: PlayerView, actions: HubActions, artSize: Dp, row: Boolean
               if (it.artist.isNotBlank()) Lines(it.artist, 23, 1.25f)
             }
           }
-          Label(p.source, 21, 1.3f, colour = colours.inkMuted, clip = true)
+          // Beside the clock the play button says enough; the source line is room for the song.
+          if (row) Label(p.source, 21, 1.3f, colour = colours.inkMuted, clip = true)
           if (!row) {
             Transport(
-                p, actions, Modifier.offset(x = (-16).dp).padding(top = 8.dp).width(256.dp),
+                p, actions, Modifier.offset(x = (-16).dp).padding(top = 4.dp).width(256.dp),
                 Arrangement.SpaceBetween)
           }
         }
