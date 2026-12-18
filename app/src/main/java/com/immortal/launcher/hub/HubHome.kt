@@ -99,6 +99,8 @@ private sealed interface Showing {
 
   object Forecast : Showing
 
+  object Month : Showing
+
   class AllDevices(val view: HouseView) : Showing
 }
 
@@ -112,6 +114,7 @@ fun HubHome(
     apps: MutableState<AppsView?>,
     house: MutableState<HouseView?> = remember { mutableStateOf(null) },
     forecast: MutableState<Boolean> = remember { mutableStateOf(false) },
+    month: MutableState<Boolean> = remember { mutableStateOf(false) },
     calling: MutableState<HubPerson?> = remember { mutableStateOf(null) },
     onCall: () -> Unit = {},
     caller: Caller? = null,
@@ -135,6 +138,7 @@ fun HubHome(
         apps.value != null -> Showing.Apps(apps.value!!)
         house.value != null -> Showing.AllDevices(house.value!!)
         forecast.value -> Showing.Forecast
+        month.value -> Showing.Month
         else -> Showing.Home
       }
   AnimatedContent(
@@ -157,6 +161,10 @@ fun HubHome(
             WeatherScreen(light, fresh, remember { Weather.cachedCity(context) }) {
               forecast.value = false
             }
+          }
+          Showing.Month -> {
+            BackHandler { month.value = false }
+            MonthHome(light) { month.value = false }
           }
           Showing.Home -> {
             val people = caller?.let { Calls.favourites(context).collectAsState().value }
@@ -183,6 +191,7 @@ fun HubHome(
                     onFindPeople = { caller?.findPeople(light) },
                     onMeeting = { Meetings.open(context) },
                     onWeather = { forecast.value = true },
+                    onCalendar = { month.value = true },
                     onApps = { apps.value = AppsView() },
                     onNight = {
                       val hours = ScreensaverConfig.load(context)

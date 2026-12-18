@@ -67,7 +67,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -122,6 +121,8 @@ data class HubActions(
     val onFindPeople: () -> Unit = {},
     val onMeeting: () -> Unit = {},
     val onWeather: () -> Unit = {},
+    /** The month, from the time or the date. */
+    val onCalendar: () -> Unit = {},
     val onApps: () -> Unit = {},
     /** Straight to the dim red night clock, for a dark bedroom. */
     val onNight: () -> Unit = {},
@@ -158,8 +159,13 @@ private fun Landscape(state: HubState, actions: HubActions) {
       Modifier.fillMaxSize().padding(start = 56.dp, top = 44.dp, end = 56.dp, bottom = 38.dp),
       verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-          Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            val c = state.clock
+          val c = state.clock
+          // The time and the date open the month; the moon beside the date keeps its own press.
+          Column(
+              Modifier.press(onPress = actions.onCalendar).semantics {
+                contentDescription = "${c.hour}:${c.minute}, ${c.day} ${c.date}. Open the calendar"
+              },
+              verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Label("${c.hour}:${c.minute}", 250, 0.8f, FontWeight.Light, spacing = -0.05f, modifier = Modifier.offset(x = (-12).dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
               Label("${c.day} ${c.date}", 40, 1.2f)
@@ -171,8 +177,7 @@ private fun Landscape(state: HubState, actions: HubActions) {
               Column(Modifier.width(540.dp)) {
                 state.weather?.let {
                   WeatherRow(it, actions.onWeather)
-                  // Sets the music apart from the weather; it goes when the music does.
-                  Box(Modifier.padding(vertical = 20.dp).testTag("weather-music-rule")) { Line() }
+                  Spacer(Modifier.height(42.dp))
                 }
                 Player(player, actions, artSize = 160.dp, row = false)
               }
@@ -216,7 +221,11 @@ private fun Portrait(state: HubState, actions: HubActions) {
             Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.SpaceBetween) {
               Column(
-                  Modifier.offset(x = (-10).dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                  Modifier.offset(x = (-10).dp).press(onPress = actions.onCalendar).semantics {
+                    contentDescription =
+                        "${state.clock.hour}:${state.clock.minute}, ${state.clock.day} ${state.clock.date}. Open the calendar"
+                  },
+                  verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     Label(state.clock.hour, 248, 0.8f, FontWeight.Light, spacing = -0.05f)
                     Label(state.clock.minute, 248, 0.8f, FontWeight.Light, spacing = -0.05f)
                   }
@@ -226,7 +235,9 @@ private fun Portrait(state: HubState, actions: HubActions) {
                   horizontalAlignment = Alignment.End) {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                       Moon(actions.onNight)
-                      Column(horizontalAlignment = Alignment.End) {
+                      Column(
+                          Modifier.press(onPress = actions.onCalendar).semantics { contentDescription = "Calendar" },
+                          horizontalAlignment = Alignment.End) {
                         Label(state.clock.day, 38, 1.2f)
                         Label(state.clock.date, 38, 1.2f)
                       }

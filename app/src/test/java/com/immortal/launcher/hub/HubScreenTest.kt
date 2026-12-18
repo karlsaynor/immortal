@@ -113,15 +113,13 @@ class HubScreenTest : HubPictures() {
     showsWhole(christmas.artist)
   }
 
-  /** A rule sets the music apart from the weather, and goes with it. */
+  /** The time and the date open the month, in both arrangements. */
   @Test
-  fun aRule_partsTheWeatherFromTheMusic_onlyWhileThereIsMusic() {
-    var music by mutableStateOf<PlayerView?>(player)
-    compose.setContent { HubScreen(HubState(clock, true, rain, music, devices), HubActions()) }
-    compose.onNodeWithTag("weather-music-rule").assertExists()
-    music = null
-    compose.waitForIdle()
-    compose.onNodeWithTag("weather-music-rule").assertDoesNotExist()
+  fun theTimeAndDate_openTheMonth() {
+    var opened = 0
+    compose.setContent { HubScreen(HubState(clock, true, rain, player, devices), HubActions(onCalendar = { opened++ })) }
+    compose.onNodeWithContentDescription("10:24, Thursday 17 December. Open the calendar").performClick()
+    assertEquals(1, opened)
   }
 
   /** The controls sit down by the calls, leaving the open space under the time and music. */
