@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -795,6 +796,8 @@ internal fun Dial(
     gap: Dp = 12.dp,
     name: Int = 26,
     state: Int = 22,
+    text: String = d.name,
+    lines: Int = 2,
     onHold: () -> Unit,
     onPress: () -> Unit,
 ) {
@@ -836,7 +839,8 @@ internal fun Dial(
                   ink)
             }
         Spacer(Modifier.height(if (face < 120.dp) gap - 2.dp else gap))
-        Label(d.name, name, 1.2f, FontWeight.Medium, clip = true, modifier = Modifier.padding(horizontal = 6.dp))
+        Words(
+            text, name, c.ink, Modifier.padding(horizontal = 6.dp), FontWeight.Medium, TextAlign.Center, lines, 1.2f)
         Label(
             d.label,
             state,

@@ -552,6 +552,29 @@ class TuyaDevicesTest {
     assertEquals(1, link.searches)
   }
 
+  /** Some announce themselves only every quarter of a minute, so one listen can miss them. */
+  @Test
+  fun aNewDevice_isLookedForUntilItsAddressIsFound_evenWhileTuyaReachesIt() {
+    link.down += "a"
+    var moment = 0L
+    val saved = mutableListOf<TuyaDevice>()
+    val away =
+        object : TuyaLink by link {
+          override fun away(id: String) = true
+          override fun exchange(device: TuyaDevice, values: Map<String, Any>) = mapOf<String, Any>("1" to true)
+        }
+    val hub = DeviceHub(listOf(one(entry("a")).copy(ip = "")), away, scope, clock = { moment }) { saved += it }
+    fun checkLater() = runBlocking { hub.check("a") }.also { moment += 60_000 }
+    checkLater()
+    checkLater()
+    assertEquals(2, link.searches)
+    link.found = listOf(Announcement("id-a", "10.0.0.9", "3.1"))
+    checkLater()
+    assertEquals(listOf("10.0.0.9", "3.1"), saved.single().let { listOf(it.ip, it.version) })
+    checkLater()
+    assertEquals(3, link.searches) // found, so there is nothing left to look for
+  }
+
   // --- with the Tuya account ------------------------------------------------------
 
   private val oldKey = "0123456789abcdef"

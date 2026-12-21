@@ -145,8 +145,11 @@ class HubScreenTest : HubPictures() {
           HubDevice("5", "Garden fairy lights", HubIcon.TreeLights, DeviceState.OFFLINE, changing = true),
           HubDevice("6", "Radio", HubIcon.Plug, DeviceState.OFFLINE))
 
-  @Test fun landscape_longNames() =
-      check("landscape-long-names", HubState(clock, true, rain, player, longNames))
+  @Test
+  fun landscape_longNames() {
+    check("landscape-long-names", HubState(clock, true, rain, player, longNames))
+    showsWhole("Fairy tree & Shelf lamp")
+  }
 
   @Test
   @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
@@ -718,6 +721,34 @@ class HubScreenTest : HubPictures() {
   }
 
   @Test fun house_landscape() = house("house-landscape")
+
+  /** Side by side, two rooms' names must not read as one. */
+  private fun roomsStandApart(name: String) {
+    house(name)
+    val rows =
+        house.map { it.room }.distinct()
+            // The last is the heading: the tabs along the top say the same names.
+            .map { compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().last() }
+            // Not boundsInRoot, which is cut off at the edge of the screen.
+            .groupBy { it.positionInRoot.y }.values.map { row -> row.sortedBy { it.positionInRoot.x } }
+    val gaps =
+        rows.flatMap { row -> row.zipWithNext { a, b -> b.positionInRoot.x - a.positionInRoot.x - a.size.width } }
+    assertTrue("no rooms side by side", gaps.isNotEmpty())
+    assertTrue("rooms are only ${gaps.min()}px apart", gaps.min() >= 64)
+  }
+
+  @Test fun house_roomsStandApart() = roomsStandApart("house-rooms-apart")
+
+  @Test
+  @Config(qualifiers = "w800dp-h1280dp-port-mdpi")
+  fun house_roomsStandApart_portrait() = roomsStandApart("house-rooms-apart-portrait")
+
+  /** The House screen has room for what the phone app calls things. */
+  @Test
+  fun house_showsFullNames() {
+    house("house-full-names")
+    showsWhole("Fairy tree & Shelf lamp")
+  }
 
   @Test fun house_dark() = house("house-dark", state = HouseState(false, house, sync = SyncState.Done(2)))
 

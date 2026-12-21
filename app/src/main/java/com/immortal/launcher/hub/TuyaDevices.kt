@@ -623,8 +623,9 @@ internal class DeviceHub(
             val before = link.away(e.device.id)
             val reading = ask(e, Change())
             if (!e.pressed) show(e, reading)
-            // Out of reach it may only have moved, so it is still worth looking for.
-            if (before || !link.away(e.device.id)) return
+            // Out of reach it may only have moved, so it is still worth looking for. One with no
+            // address yet is looked for until it is heard: some speak up only now and then.
+            if (e.device.ip.isNotBlank() && (before || !link.away(e.device.id))) return
             null
           } catch (failure: IOException) {
             e.misses++

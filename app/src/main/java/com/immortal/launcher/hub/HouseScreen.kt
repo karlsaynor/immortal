@@ -283,7 +283,9 @@ private fun Rooms(
           .verticalScroll(scroll)
           .padding(
               start = margin, top = if (wide) 16.dp else 12.dp, end = margin, bottom = 40.dp)) {
-        FlowRow(verticalArrangement = Arrangement.spacedBy(if (wide) 20.dp else 14.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(48.dp),
+            verticalArrangement = Arrangement.spacedBy(if (wide) 28.dp else 22.dp)) {
           rooms.forEach { Room(it, large = one && it.devices.size <= 6, actions, view, wide) }
         }
         state.sync?.let { Sync(it, wide, actions.onSync) }
@@ -337,6 +339,8 @@ private fun Room(
                       glyph = if (large) 63.dp else 55.dp,
                       modifier = Modifier.width(if (wide) 181.dp else 174.dp),
                       gap = if (large) 10.dp else 8.dp,
+                      text = d.fullName,
+                      lines = 3,
                       onHold = { view.device = d.id }) {
                         actions.onDevice(d)
                       }
@@ -353,7 +357,7 @@ private fun Sync(sync: SyncState, wide: Boolean, onSync: () -> Unit) {
   val busy = sync == SyncState.Busy
   val news =
       when (sync) {
-        SyncState.Ready -> "Brings over new names and rooms from the Smart Life app"
+        SyncState.Ready -> "Brings over new devices, names and rooms from the Smart Life app"
         SyncState.Busy -> "Asking Tuya…"
         is SyncState.Done ->
             when (sync.changes) {
@@ -387,6 +391,7 @@ internal fun Words(
     weight: FontWeight = FontWeight.Normal,
     align: TextAlign = TextAlign.Start,
     lines: Int = Int.MAX_VALUE,
+    lineHeight: Float = 1.35f,
 ) {
   Text(
       text,
@@ -399,7 +404,7 @@ internal fun Words(
           TextStyle(
               fontFamily = Figtree,
               fontSize = size.sp,
-              lineHeight = (size * 1.35f).sp,
+              lineHeight = (size * lineHeight).sp,
               fontWeight = weight,
               platformStyle = PlatformTextStyle(includeFontPadding = false)))
 }
