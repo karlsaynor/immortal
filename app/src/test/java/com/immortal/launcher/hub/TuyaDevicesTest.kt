@@ -635,6 +635,21 @@ class TuyaDevicesTest {
     assertEquals(null, hub("a").sync.value) // without an account there is nothing to offer
   }
 
+  @Test
+  fun aDeviceAddedInTheAccount_asksForTheListToBeOpenedAgain() {
+    val before = listOf(one(entry("a")), one(entry("b")))
+    var fresh: () -> List<TuyaDevice> = { before }
+    val hub = syncedHub { fresh() }
+    hub.syncNow()
+    eventually { hub.sync.value != SyncState.Busy }
+    assertEquals(false, hub.outOfDate.value)
+    fresh = { before + one(entry("c")) }
+    hub.syncNow()
+    eventually { hub.sync.value != SyncState.Busy }
+    assertEquals(SyncState.Done(1), hub.sync.value)
+    assertEquals(true, hub.outOfDate.value)
+  }
+
   // --- over a real socket -------------------------------------------------------
 
   private val vectors =

@@ -48,7 +48,21 @@ internal class CloudNews(
     val names: Map<String, String>,
     val rooms: Map<String, String>?,
     val keys: Map<String, String>,
+    /** Devices set up in the phone app since, with all it takes to use them. */
+    val added: Map<String, NewDevice> = emptyMap(),
 )
+
+/** A device the account has that the devices file does not. Its address is found on the network. */
+internal class NewDevice(
+    val id: String,
+    val name: String,
+    val key: String,
+    val category: String,
+    /** By number, what each of its values is called, as TinyTuya's devices.json has it. */
+    val mapping: JSONObject,
+) {
+  override fun toString() = "NewDevice($name)"
+}
 
 internal class TuyaCloud(
     private val account: TuyaAccount,
@@ -87,8 +101,34 @@ internal class TuyaCloud(
             .filter { it.optString("id").isNotEmpty() && it.optString(field).isNotEmpty() }
             .associate { it.getString("id") to it.getString(field) }
     // Anything but a 16 character key could not be right, and would replace one that might be.
-    return CloudNews(
-        all("name"), runCatching { rooms(user) }.getOrNull(), all("local_key").filterValues { it.length == 16 })
+    val keys = all("local_key").filterValues { it.length == 16 }
+    val names = all("name")
+    val added =
+        devices
+            .filter { val id = it.optString("id"); id !in known && id in keys && id in names }
+            .mapNotNull { d ->
+              val id = d.getString("id")
+              // One Tuya will not describe yet is simply tried again next time.
+              runCatching { NewDevice(id, names.getValue(id), keys.getValue(id), d.optString("category"), mapping(id)) }
+                  .getOrNull()
+            }
+            .associateBy { it.id }
+    return CloudNews(names, runCatching { rooms(user) }.getOrNull(), keys, added)
+  }
+
+  /** What each of a device's numbered values is called, the way TinyTuya's wizard finds out. */
+  private fun mapping(id: String): JSONObject {
+    val spec = ask("/v1.1/devices/$id/specifications") as JSONObject
+    val out = JSONObject()
+    for (list in listOf("status", "functions")) {
+      for (v in spec.optJSONArray(list)?.objects().orEmpty()) {
+        val dp = v.opt("dp_id")?.toString() ?: continue
+        if (out.has(dp)) continue
+        val values = v.optString("values").let { runCatching { JSONObject(it) }.getOrElse { JSONObject() } }
+        out.put(dp, JSONObject().put("code", v.getString("code")).put("type", v.optString("type")).put("values", values))
+      }
+    }
+    return out
   }
 
   private fun rooms(user: String): Map<String, String> {
@@ -207,7 +247,35 @@ internal fun mergeNews(json: String, news: CloudNews): Merged {
       }
     }
   }
+  val saved = devices.map { it.getString("id") }.toSet()
+  val added =
+      news.added.values
+          .filter { it.id !in saved }
+          .map { n ->
+            changes += "${n.name} was added"
+            JSONObject()
+                .put("id", n.id)
+                .put("name", n.name)
+                .put("key", n.key)
+                .put("room", news.rooms?.get(n.id).orEmpty())
+                .put("category", n.category)
+                .put("mapping", used(n.mapping))
+          }
   val (kept, gone) = devices.partition { it.getString("id") in news.names }
-  if (gone.isEmpty() || gone.size * 2 > devices.size) return Merged(JSONArray(devices).toString(), changes)
-  return Merged(JSONArray(kept).toString(), changes + gone.map { "${it.getString("name")} was deleted" })
+  if (gone.isEmpty() || gone.size * 2 > devices.size) return Merged(JSONArray(devices + added).toString(), changes)
+  return Merged(JSONArray(kept + added).toString(), changes + gone.map { "${it.getString("name")} was deleted" })
 }
+
+/** The values Home switches, dims and colours with, as push_devices.py keeps them. */
+private val USED =
+    setOf(
+        "switch", "switch_1", "switch_led", "work_mode", "bright_value", "bright_value_v2", "temp_value",
+        "temp_value_v2", "colour_data", "colour_data_v2")
+
+private fun used(mapping: JSONObject) =
+    JSONObject().also { out ->
+      mapping.keys().forEach { dp ->
+        val m = mapping.getJSONObject(dp)
+        if (m.optString("code") in USED) out.put(dp, m)
+      }
+    }

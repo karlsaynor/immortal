@@ -62,7 +62,10 @@ import java.net.HttpURLConnection
 import java.net.NetworkInterface
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val WEATHER_EVERY_MS = 15 * 60_000L
@@ -297,14 +300,22 @@ private fun rememberDevices(context: Context): DevicesView {
   var view by remember { mutableStateOf(DevicesView(HubDevices.current, false)) }
   LaunchedEffect(lifecycle) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-      val hub =
-          withContext(Dispatchers.IO) {
-            runCatching { HubDevices.open(context) }
-                .onFailure { Log.w("ImmortalHub", "no devices: ${it.javaClass.simpleName}") }
-                .getOrNull()
-          }
-      view = DevicesView(hub, true)
-      hub?.watch()
+      while (true) {
+        val hub =
+            withContext(Dispatchers.IO) {
+              runCatching { HubDevices.open(context) }
+                  .onFailure { Log.w("ImmortalHub", "no devices: ${it.javaClass.simpleName}") }
+                  .getOrNull()
+            }
+        view = DevicesView(hub, true)
+        if (hub == null) break
+        // A device set up in the phone app since: open the list again to bring it in.
+        coroutineScope {
+          val watching = launch { hub.watch() }
+          hub.outOfDate.first { it }
+          watching.cancel()
+        }
+      }
     }
   }
   return view

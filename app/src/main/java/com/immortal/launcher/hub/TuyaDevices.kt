@@ -584,6 +584,10 @@ internal class DeviceHub(
           })
   val devices: StateFlow<List<HubDevice>> = shown.asStateFlow()
 
+  private val stale = MutableStateFlow(false)
+  /** True once the account has devices this hub was not opened with, so it should be opened again. */
+  val outOfDate: StateFlow<Boolean> = stale.asStateFlow()
+
   private val syncShown = MutableStateFlow<SyncState?>(SyncState.Ready.takeIf { refresh != null })
   /** How syncing by hand is going, or null without an account to sync with. */
   val sync: StateFlow<SyncState?> = syncShown.asStateFlow()
@@ -864,7 +868,9 @@ internal class DeviceHub(
       }
       if (rekeyed) scope.launch { check(e) }
     }
-    return changes
+    val added = fresh.count { it.id !in this.byId }
+    if (added > 0) stale.value = true
+    return changes + added
   }
 
   private companion object {
@@ -907,7 +913,7 @@ internal object HubDevices {
     val before = if (private.exists()) private.readText() else "[]"
     val newDevices = take(pushed, private) { parseDevices(it) }
     if (newDevices) private.write(withChoicesFrom(before, private.readText()))
-    if (newDevices || newAccount) hub = null
+    if (newDevices || newAccount || hub?.outOfDate?.value == true) hub = null
     hub?.let { return it }
     if (!private.exists()) return null
     val all = parseDevices(private.readText())

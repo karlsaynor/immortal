@@ -9,7 +9,8 @@ used). --home says which devices come first on Home, in order; the rest follow, 
 Immortal's private storage. Nothing is written on this computer, and keys are never printed.
 
 If tinytuya.json, the wizard's Tuya sign-in, is in the same folder it is sent too. With it the Portal
-keeps names, rooms and keys up to date by itself. Leave it out with --no-account.
+keeps names, rooms and keys up to date by itself, and adds devices set up in the phone app since.
+Leave it out with --no-account.
 """
 import argparse
 import json

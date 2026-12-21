@@ -64,6 +64,43 @@ class TuyaCloudTest {
     assertEquals(mapOf("a" to key), news.keys) // a key of the wrong length is not a key
   }
 
+  private val plugSpec =
+      """{"category":"cz","status":[{"code":"switch","dp_id":1,"type":"Boolean","values":"{}"},""" +
+          """{"code":"cur_power","dp_id":5,"type":"Integer","values":"{\"min\":0,\"max\":50000}"}],""" +
+          """"functions":[{"code":"switch","dp_id":1,"type":"Boolean","values":"{}"}]}"""
+
+  private fun withANewPlug() {
+    answers["/v1.0/users/u1/devices"] =
+        """[{"id":"a","name":"Radio","local_key":"$key"},""" +
+            """{"id":"c","name":"Fairy lights","local_key":"$key","category":"cz"}]"""
+    answers["/v1.1/devices/c/specifications"] = plugSpec
+  }
+
+  @Test
+  fun aDeviceNewToUs_isDescribedInFull() {
+    withANewPlug()
+    val added = cloud.fetch(listOf("a")).added.values.single()
+    assertEquals(listOf("c", "Fairy lights", key, "cz"), listOf(added.id, added.name, added.key, added.category))
+    assertEquals("switch", added.mapping.getJSONObject("1").getString("code"))
+    assertEquals(50000, added.mapping.getJSONObject("5").getJSONObject("values").getInt("max"))
+  }
+
+  @Test
+  fun aNewDeviceTuyaWillNotDescribe_waitsForNextTime() {
+    withANewPlug()
+    answers -= "/v1.1/devices/c/specifications"
+    val news = cloud.fetch(listOf("a"))
+    assertEquals(emptyMap<String, NewDevice>(), news.added)
+    assertEquals("Fairy lights", news.names["c"])
+  }
+
+  @Test
+  fun devicesAlreadyKnown_areNotDescribedAgain() {
+    withANewPlug()
+    cloud.fetch(listOf("a", "c"))
+    assertTrue(sent.none { "specifications" in it.first })
+  }
+
   @Test
   fun withoutEveryRoom_roomsAreLeftAlone() {
     answers -= "/v1.0/homes/7/rooms/1/devices"
@@ -176,6 +213,41 @@ class TuyaCloudTest {
   fun merging_nothingNew_changesNothing() {
     val m = mergeNews(saved("a"), news(mapOf("a" to "a"), keys = mapOf("a" to "0123456789abcdef")))
     assertEquals(emptyList<String>(), m.changes)
+  }
+
+  private fun newPlug(id: String = "c") =
+      NewDevice(
+          id,
+          "Fairy tree",
+          key,
+          "cz",
+          org.json.JSONObject(
+              """{"1":{"code":"switch","type":"Boolean","values":{}},""" +
+                  """"5":{"code":"cur_power","type":"Integer","values":{"min":0,"max":50000}}}"""))
+
+  @Test
+  fun newDevices_areAdded_readyToUse() {
+    val m =
+        mergeNews(
+            saved("a"),
+            CloudNews(
+                mapOf("a" to "a", "c" to "Fairy tree"),
+                mapOf("a" to "Hall", "c" to "Lounge"),
+                emptyMap(),
+                mapOf("c" to newPlug())))
+    val (a, c) = parseDevices(m.json)
+    assertEquals("a", a.name)
+    assertEquals(listOf("c", "Fairy tree", key, "Lounge"), listOf(c.id, c.name, c.key, c.room))
+    assertEquals(listOf("1", 0, false, HubIcon.TreeLights), listOf(c.powerDp, c.home, c.hidden, c.icon))
+    assertEquals(mapOf("1" to "switch"), c.codes) // only what is used to switch and dim
+    assertEquals(listOf("Fairy tree was added"), m.changes)
+    assertTrue(m.changes.none { key in it })
+  }
+
+  @Test
+  fun aNewDeviceAlreadySaved_isNotAddedTwice() {
+    val m = mergeNews(saved("c"), CloudNews(mapOf("c" to "c"), null, emptyMap(), mapOf("c" to newPlug())))
+    assertEquals(listOf("c"), parseDevices(m.json).map { it.id })
   }
 
   @Test
