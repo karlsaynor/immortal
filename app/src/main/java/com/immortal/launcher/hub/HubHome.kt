@@ -104,6 +104,8 @@ private sealed interface Showing {
 
   object Month : Showing
 
+  object Globe : Showing
+
   class AllDevices(val view: HouseView) : Showing
 }
 
@@ -121,6 +123,7 @@ fun HubHome(
     calling: MutableState<HubPerson?> = remember { mutableStateOf(null) },
     onCall: () -> Unit = {},
     caller: Caller? = null,
+    globe: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
   val context = LocalContext.current
   val ringing by
@@ -142,6 +145,7 @@ fun HubHome(
         house.value != null -> Showing.AllDevices(house.value!!)
         forecast.value -> Showing.Forecast
         month.value -> Showing.Month
+        globe.value -> Showing.Globe
         else -> Showing.Home
       }
   AnimatedContent(
@@ -170,6 +174,10 @@ fun HubHome(
                     apps.value = null
                     forecast.value = true
                   },
+                  onGlobe = {
+                    apps.value = null
+                    globe.value = true
+                  },
                   weather = fresh)
           is Showing.AllDevices -> House(screen.view, hub, devices, light) { house.value = null }
           Showing.Forecast -> {
@@ -181,6 +189,20 @@ fun HubHome(
           Showing.Month -> {
             BackHandler { month.value = false }
             MonthHome(light) { month.value = false }
+          }
+          Showing.Globe -> {
+            BackHandler { globe.value = false }
+            SnowGlobe(
+                GlobeState(
+                    devices.orEmpty(),
+                    minuteOfDay(now),
+                    weather?.sunrise ?: 7 * 60,
+                    weather?.sunset ?: 19 * 60,
+                    falling(fresh?.code),
+                    rememberPlayer(context)?.playing == true),
+                onDevice = { hub.value?.press(it.id) }) {
+                  globe.value = false
+                }
           }
           Showing.Home -> {
             // Spotify back after the launcher restarts or when it falls quiet, so the player can show what plays anywhere.

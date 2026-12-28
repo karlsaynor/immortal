@@ -122,6 +122,7 @@ internal val Figtree =
 
 /** Line icons on a 24-unit grid. [highlight] is the sun or moon part, drawn in the warning colour. */
 enum class HubIcon(val path: String, val highlight: String = "") {
+  Globe("M6.800 17.500a8 8 0 1 1 10.400 0M6 17.500h12l1.500 4h-15zM9 14v-3.500l3-2.500 3 2.500V14M8.500 6h.01M15.500 6.500h.01"),
   Pendant("M12 3v5M5 16a7 7 0 0 1 14 0zM10 19a2 2 0 0 0 4 0"),
   Lamp("M8 3h8l3 8H5zM12 11v10M8 21h8"),
   Bulb(

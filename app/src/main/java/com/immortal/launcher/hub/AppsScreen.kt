@@ -168,6 +168,7 @@ data class AppsActions(
     val onLink: (SettingsLink) -> Unit = {},
     val onCalendar: () -> Unit = {},
     val onWeather: () -> Unit = {},
+    val onGlobe: () -> Unit = {},
 )
 
 /** Every app, and the one page that leads to all the settings. Stateless apart from [view]. */
@@ -240,7 +241,7 @@ private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: B
   val columns = if (wide) 6 else 4
   val shown = apps.filter { it.id !in state.hidden }
   // "Get more apps" takes the last place, as the next app would.
-  val tiles: List<HubApp?> = listOf(HubApp(OWN_CALENDAR, "Calendar", null), HubApp(OWN_WEATHER, "Weather", null)) + shown + null
+  val tiles: List<HubApp?> = listOf(HubApp(OWN_CALENDAR, "Calendar", null), HubApp(OWN_WEATHER, "Weather", null), HubApp(OWN_GLOBE, "Snow globe", null)) + shown + null
   Column(verticalArrangement = Arrangement.spacedBy(32.dp)) {
     tiles.chunked(columns).forEach { row ->
       // Wider than its circle by this much each side, so that the circles meet the margins.
@@ -249,6 +250,8 @@ private fun Grid(state: AppsState, actions: AppsActions, view: AppsView, wide: B
           if (app == null) MoreApps(actions.onMore)
           else if (app.id == OWN_CALENDAR) CalendarTile(state.today, actions.onCalendar)
           else if (app.id == OWN_WEATHER) WeatherTile(state.weather, actions.onWeather)
+          else if (app.id == OWN_GLOBE)
+              Tile(app.name, onPress = actions.onGlobe) { HubGlyph(HubIcon.Globe, 68.dp, 1.2f, LocalHubColours.current.ink) }
           else
               AppTile(app, { view.app = app.id }) { actions.onOpen(app) }
         }
@@ -302,6 +305,7 @@ private fun Hidden(state: AppsState, actions: AppsActions) {
 
 private const val OWN_CALENDAR = "hub:calendar"
 private const val OWN_WEATHER = "hub:weather"
+private const val OWN_GLOBE = "hub:globe"
 
 /** Today, as Home shows the date: the weekday small above a light, large number. */
 @Composable
@@ -476,6 +480,7 @@ internal fun Apps(
     onHome: () -> Unit,
     onCalendar: () -> Unit = {},
     onWeather: () -> Unit = {},
+    onGlobe: () -> Unit = {},
     weather: HubWeather? = null,
 ) {
   val context = LocalContext.current
@@ -543,6 +548,7 @@ internal fun Apps(
           onMore = { open(Intent(context, StoreActivity::class.java)) },
           onCalendar = onCalendar,
           onWeather = onWeather,
+          onGlobe = onGlobe,
           onLink = {
             when (it) {
               SettingsLink.Screensaver -> view.step = SettingsStep.Screensaver
