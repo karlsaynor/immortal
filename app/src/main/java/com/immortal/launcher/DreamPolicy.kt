@@ -98,6 +98,14 @@ object DreamPolicy {
         .putLong(KEY_BRIDGE_AT, now)
         .putBoolean(KEY_IN_STOCK_HANDOFF, true)
         .commit()
+    // Freshly started, Meta's Home asks for the screensaver and dismisses it over and over. With
+    // it off it asks once and stays put. [HomeActivity.onResume] or [onScreenOff] puts it back.
+    SettingsGuard.setSystemScreensaverEnabled(context, false)
+  }
+
+  /** Left on Meta's Home until the screen went off: the handoff is over as far as photos go. */
+  fun onScreenOff(context: Context) {
+    if (inStockHandoff) SettingsGuard.reaffirmScreensaver(context)
   }
 
   /** Called by [HomeActivity.onResume] when the user returns — clears persisted bridge. */

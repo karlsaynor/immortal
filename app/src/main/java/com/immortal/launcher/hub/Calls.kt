@@ -58,7 +58,14 @@ internal interface CallScreen {
 
   /** Scrolls on through the people. False at the end. */
   fun more(): Boolean
+
+  /** Touches Meta's Home if it is showing only its clock, as it does when freshly started. */
+  fun wake(): Boolean = false
 }
+
+/** Everyone gone at once means their account needs reconnecting, not that nobody is wanted: null, to keep them. */
+internal fun peopleToKeep(before: List<String>?, found: List<String>): List<String>? =
+    found.takeIf { it.isNotEmpty() || before.isNullOrEmpty() }
 
 internal enum class CallStep {
   Wait,
@@ -114,6 +121,8 @@ internal class CallTask(private val person: String?) {
     val buttons = screen.buttons()
     if (buttons == null) return if (seen) CallStep.Left else CallStep.Wait
     seen = true
+    val ready = buttons.any { b -> (FAVOURITE + ENDS).any(b::contains) }
+    if (!ready && looks % WAKE_EVERY == 0) screen.wake()
     for (b in buttons) {
       val name = FAVOURITE.firstOrNull { b.endsWith(it) }?.let { b.removeSuffix(it) } ?: continue
       found += name
@@ -123,13 +132,15 @@ internal class CallTask(private val person: String?) {
     val all = buttons.any { b -> ENDS.any(b::startsWith) } || (found.isNotEmpty() && !screen.more())
     // The buttons can be there a moment before the people are.
     settled = if (all) settled + 1 else 0
-    if (settled < SETTLED) return CallStep.Wait
+    if (settled < if (found.isEmpty()) SETTLED_EMPTY else SETTLED) return CallStep.Wait
     return if (person == null) CallStep.Done else CallStep.NotFound
   }
 
   private companion object {
-    const val MAX_LOOKS = 32
+    const val MAX_LOOKS = 48
     const val SETTLED = 4
+    const val SETTLED_EMPTY = 12
+    const val WAKE_EVERY = 4
   }
 }
 
@@ -147,6 +158,10 @@ internal class RingTask(
   private var ready = 0
   private var connected = 0
   private var unclear = 0
+
+  /** Whether it was not only this person who was missing, but everyone. */
+  val nobodyThere: Boolean
+    get() = find.favourites.isEmpty()
 
   fun step(home: CallScreen, card: CardScreen): CallStep {
     if (!found) {
@@ -198,7 +213,10 @@ internal class ContactsTask {
     val next =
         buttons.firstOrNull { it.substringBefore(',').trim() == "Contacts" }
             ?: buttons.firstOrNull { it == "Apps" }
-            ?: return CallStep.Wait
+    if (next == null) {
+      if (looks % WAKE_EVERY == 0) home.wake()
+      return CallStep.Wait
+    }
     // A button already pressed is given a moment to work before it is pressed again.
     if (next == last && looks - lastAt < AGAIN) return CallStep.Wait
     home.press(next)
@@ -208,8 +226,9 @@ internal class ContactsTask {
   }
 
   private companion object {
-    const val MAX_LOOKS = 40
+    const val MAX_LOOKS = 56
     const val AGAIN = 6
+    const val WAKE_EVERY = 4
   }
 }
 
@@ -329,7 +348,8 @@ internal object Calls {
     val app = context.applicationContext
     val task = CallTask(null)
     start({ task.step(MetaHome(it)) }) {
-      if (it == CallStep.Done) save(app, task.favourites)
+      if (it == CallStep.Done) peopleToKeep(favourites(app).value, task.favourites)?.let { save(app, it) }
+      if (it == CallStep.Done && task.favourites.isEmpty()) return@start done(CallStep.NotFound)
       done(it)
     }
   }
@@ -535,6 +555,13 @@ private class MetaCard(private val service: AccessibilityService) : CardScreen {
       shown().getOrNull(button)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 }
 
+/** Its clock fills the screen with a picture to touch; with the tabs showing there is nothing to wake. */
+private fun wakeClock(root: AccessibilityNodeInfo?): Boolean {
+  if (all(root).any { it.isVisibleToUser && it.text?.toString() == "Apps" }) return false
+  return root?.findAccessibilityNodeInfosByViewId("$META_HOME:id/slideshow")?.firstOrNull()
+      ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+}
+
 /** Meta's Home as our accessibility service sees it. */
 private class MetaHome(service: AccessibilityService) : CallScreen {
   private val root = service.active(META_HOME)
@@ -543,6 +570,8 @@ private class MetaHome(service: AccessibilityService) : CallScreen {
       all(root).filter { it.isClickable && it.isVisibleToUser && it.contentDescription != null }
 
   override fun buttons() = root?.let { shown().map { it.contentDescription.toString() }.toList() }
+
+  override fun wake() = wakeClock(root)
 
   override fun press(button: String) =
       shown().firstOrNull { it.contentDescription.toString() == button }
@@ -573,6 +602,8 @@ private class MetaTabs(service: AccessibilityService) : CallScreen {
 
   override fun buttons() = root?.let { named().map { it.first }.toList() }
 
+  override fun wake() = wakeClock(root)
+
   override fun press(button: String) =
       named().firstOrNull { it.first == button }?.second?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
 
@@ -602,7 +633,8 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
     openHome()
     Calls.ring(task) {
       CallCover.hide()
-      if (it == CallStep.NotFound) say("${person.short} isn’t in your favourites here any more")
+      if (it == CallStep.NotFound)
+          say(if (task.nobodyThere) GONE else "${person.short} isn’t in your favourites here any more")
       if (it == CallStep.Choose) say("Please choose how to call ${person.short}")
     }
   }
@@ -611,10 +643,8 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
     CallCover.show("Finding your favourites", "This takes a few seconds", null, light, onCancel = ::goHome)
     openHome()
     Calls.find(context) {
-      if (it == CallStep.NotFound) say("Couldn’t read your favourites. Please try again.")
-      val nobody = Calls.favourites(context).value.isNullOrEmpty()
-      if (it == CallStep.Done && nobody) say("Add some favourites here first")
-      if (it == CallStep.Done && !nobody) goHome() else CallCover.hide()
+      if (it == CallStep.NotFound) say(if (Calls.favourites(context).value.isNullOrEmpty()) "Add some favourites here first" else GONE)
+      if (it == CallStep.Done) goHome() else CallCover.hide()
     }
   }
 
@@ -629,6 +659,8 @@ class MetaCalls(private val context: Context, private val openHome: () -> Unit) 
       Toast.makeText(context.applicationContext, words, Toast.LENGTH_LONG).show()
 
   companion object {
+    private const val GONE = "No favourites showing. In Contacts here, check WhatsApp and Messenger are still connected."
+
     /** Whoever was being looked for, nobody is waiting for them now. */
     fun stop() {
       Calls.stop()

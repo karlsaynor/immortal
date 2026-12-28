@@ -54,9 +54,12 @@ class ImmortalApp : Application() {
             if (intent.action == Intent.ACTION_DREAMING_STOPPED) {
               DreamPolicy.onDreamingStopped(c)
             }
+            if (intent.action == Intent.ACTION_SCREEN_OFF) DreamPolicy.onScreenOff(c)
           }
         }
-    registerReceiver(receiver, IntentFilter(Intent.ACTION_DREAMING_STOPPED))
+    registerReceiver(
+        receiver,
+        IntentFilter(Intent.ACTION_DREAMING_STOPPED).apply { addAction(Intent.ACTION_SCREEN_OFF) })
 
     // Apply the user's status-bar choice (default hidden — the wall-frame look).
     SettingsGuard.applyStatusBar(this)

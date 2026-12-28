@@ -90,6 +90,23 @@ class ContactsTaskTest {
   }
 
   @Test
+  fun metasHome_showingOnlyItsClock_isWokenFirst() {
+    val meta = Meta(tab = "clock")
+    val idle =
+        object : CallScreen by meta {
+          var woken = false
+
+          override fun buttons() = if (woken) meta.buttons() else emptyList()
+
+          override fun wake() = true.also { woken = true }
+        }
+    val task = ContactsTask()
+    var step = CallStep.Wait
+    repeat(50) { if (step == CallStep.Wait) step = task.step(idle, meta.front) }
+    assertEquals(CallStep.Done, step)
+  }
+
+  @Test
   fun withNoContactsToBeFound_itGivesUp() {
     val nothing =
         object : CallScreen {

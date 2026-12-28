@@ -86,6 +86,58 @@ class CallsTest {
     assertEquals(listOf("Ana Smith, Favourite"), home.pressed)
   }
 
+  /** Freshly started, Meta's Home shows only a clock until it is touched. */
+  private class IdleHome(private val people: List<String>) : CallScreen {
+    var woken = 0
+    val pressed = mutableListOf<String>()
+
+    override fun buttons() = if (woken > 0) people else emptyList()
+
+    override fun press(button: String) = true.also { pressed += button }
+
+    override fun more() = false
+
+    override fun wake() = (woken == 0).also { if (it) woken++ }
+  }
+
+  @Test
+  fun metasHome_showingOnlyItsClock_isWokenFirst() {
+    val home = IdleHome(first)
+    val task = CallTask("Ben Smith")
+    var step = CallStep.Wait
+    repeat(50) { if (step == CallStep.Wait) step = task.step(home) }
+    assertEquals(CallStep.Done, step)
+    assertEquals(1, home.woken)
+    assertEquals(listOf("Ben Smith, Favourite"), home.pressed)
+  }
+
+  @Test
+  fun peopleSlowToLoad_areWaitedFor_whenThereSeemToBeNone() {
+    val home = FakeHome(listOf("Home", "Add favourites, "))
+    val task = CallTask("Ana Smith")
+    repeat(8) { assertEquals(CallStep.Wait, task.step(home)) }
+    home.pages = listOf(first)
+    assertEquals(CallStep.Done, task.step(home))
+  }
+
+  @Test
+  fun favouritesAllGoneAtOnce_areNotForgotten_butOneRemovedIs() {
+    assertEquals(null, peopleToKeep(listOf("Ana", "Ben"), emptyList()))
+    assertEquals(listOf("Ana"), peopleToKeep(listOf("Ana", "Ben"), listOf("Ana")))
+    assertEquals(emptyList<String>(), peopleToKeep(emptyList(), emptyList()))
+    assertEquals(emptyList<String>(), peopleToKeep(null, emptyList()))
+  }
+
+  @Test
+  fun someoneMissing_isPutDownToTheRightThing() {
+    val all = RingTask("Ana Smith", CallWay.Video)
+    all.run(FakeHome(listOf("Home", "Add favourites, ")), FakeCard())
+    assertTrue(all.nobodyThere)
+    val one = RingTask("Ana Smith", CallWay.Video)
+    one.run(FakeHome(listOf("Ben Smith, Favourite", "Add favourites, ")), FakeCard())
+    assertFalse(one.nobodyThere)
+  }
+
   @Test
   fun givesUp_ifTheScreenNeverOpens() {
     val home = FakeHome(first).apply { opensAfter = 999 }
