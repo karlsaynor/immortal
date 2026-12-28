@@ -36,12 +36,13 @@ class SpotifyWaker(
     private val nudge: () -> Unit = {},
     private val now: () -> Long = { 0L },
     private val homeInFront: () -> Boolean = { true },
+    private val inCall: () -> Boolean = { false },
 ) {
   private var woken = false
   private var last = 0L
 
   fun onHomeShown() {
-    if (night() || !installed()) return
+    if (night() || !installed() || inCall()) return
     val t = now()
     if (!woken) {
       woken = true
@@ -52,12 +53,13 @@ class SpotifyWaker(
     if (sharing() || t - last < AGAIN_AFTER) return
     last = t
     nudge()
-    after(5_000L) { if (!sharing() && !night() && homeInFront()) open() }
+    after(5_000L) { if (!sharing() && !night() && !inCall() && homeInFront()) open() }
   }
 
   private fun open() {
     openSpotify()
-    after(3_000L, backHome)
+    // A call answered or placed in the meantime has the screen now.
+    after(3_000L) { if (!inCall()) backHome() }
   }
 
   companion object {
@@ -105,7 +107,8 @@ class SpotifyWaker(
                       sharing = { com.immortal.launcher.NowPlayingHub.current != null },
                       nudge = { nudge(app) },
                       now = { android.os.SystemClock.elapsedRealtime() },
-                      homeInFront = { front() })
+                      homeInFront = { front() },
+                      inCall = { Calls.hasTheScreen(app) })
                   .also { shared = it }
       waker.onHomeShown()
     }

@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import com.immortal.launcher.hub.Calls
 import java.util.Calendar
 
 /**
@@ -160,6 +161,7 @@ object SleepScheduler {
 
   /** The daytime idle alarm fired: turn the system Dream off so it can't re-light, then blank. */
   fun onIdleElapsed(context: Context) {
+    if (Calls.hasTheScreen(context)) return
     SettingsGuard.setSystemScreensaverEnabled(context, false)
     ScreenControl.sleep(context)
   }
@@ -351,6 +353,8 @@ object SleepScheduler {
    * we force the system Dream off for the window first (so the stock dream can't re-light over us).
    */
   private fun enterOvernightRest(context: Context) {
+    // Not over a call: coming back to the launcher after it starts the night's own countdown.
+    if (Calls.hasTheScreen(context)) return
     SettingsGuard.reaffirmScreensaver(context) // inside the window this forces the system Dream off
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it

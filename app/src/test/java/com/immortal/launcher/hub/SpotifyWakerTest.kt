@@ -49,6 +49,7 @@ class SpotifyWakerTest {
   private var clock = 0L
   private var sharing = false
   private var front = true
+  private var inCall = false
   private val jobs = mutableListOf<Pair<Long, () -> Unit>>()
 
   private fun dayWaker() =
@@ -61,7 +62,8 @@ class SpotifyWakerTest {
           sharing = { sharing },
           nudge = { did += "nudge" },
           now = { clock },
-          homeInFront = { front })
+          homeInFront = { front },
+          inCall = { inCall })
 
   private fun runJobs() {
     while (jobs.isNotEmpty()) jobs.removeAt(0).second()
@@ -104,6 +106,25 @@ class SpotifyWakerTest {
     front = false // the month, a call, the screensaver
     runJobs()
     assertEquals(listOf("nudge"), did)
+  }
+
+  @Test
+  fun aCallBegunWhileSpotifyIsOpen_isNotTakenAwayForHome() {
+    dayWaker().onHomeShown()
+    inCall = true
+    runJobs()
+    assertEquals(listOf("spotify"), did)
+  }
+
+  @Test
+  fun spotifyIsNeverOpenedOverACall() {
+    val w = dayWaker()
+    inCall = true
+    w.onHomeShown()
+    assertEquals(emptyList<String>(), did)
+    inCall = false
+    w.onHomeShown() // its first time was only put off
+    assertEquals(listOf("spotify"), did)
   }
 
   @Test

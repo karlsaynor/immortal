@@ -26,6 +26,15 @@ class PresenceStateTest {
   ) = classifyDreamStop(userExitAgoMs, bridgeAgoMs, inStockHandoff, interactive)
 
   @Test
+  fun duringACall_theFrameNeverComesBack_howeverTheCallBegan() {
+    // No handoff on record: the call came in, or Home was seen since it was placed.
+    val verdict =
+        classifyDreamStop(
+            userExitAgoMs = 125_000, bridgeAgoMs = 600_000, inStockHandoff = false, interactive = true, inCall = true)
+    assertEquals(DreamStopVerdict.SUPPRESSED, verdict)
+  }
+
+  @Test
   fun forceWakeWhileAwake_isRedream() {
     // Long after any user tap, screen still interactive → transient force-wake, someone's here.
     assertEquals(DreamStopVerdict.REDREAM, classify(userExitAgoMs = 125_000, interactive = true))

@@ -115,8 +115,10 @@ fun classifyDreamStop(
     bridgeAgoMs: Long,
     inStockHandoff: Boolean,
     interactive: Boolean,
+    inCall: Boolean = false,
 ): DreamStopVerdict =
     when {
+      inCall -> DreamStopVerdict.SUPPRESSED // answered or placed any way at all: the screen is the call's
       inStockHandoff || bridgeAgoMs in 0..BRIDGE_GRACE_MS -> DreamStopVerdict.SUPPRESSED
       userExitAgoMs in 0..USER_EXIT_GRACE_MS -> DreamStopVerdict.USER_EXIT
       interactive -> DreamStopVerdict.REDREAM // force-woken but still awake → someone's here

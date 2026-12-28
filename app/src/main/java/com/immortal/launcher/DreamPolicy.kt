@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.util.Log
+import com.immortal.launcher.hub.Calls
 
 /**
  * Cooperates with the Portal build's presence-driven power policy.
@@ -171,6 +172,7 @@ object DreamPolicy {
             bridgeAgoMs = now - bridgeAt,
             inStockHandoff = inStockHandoff,
             interactive = pm?.isInteractive == true,
+            inCall = Calls.hasTheScreen(context),
         )
     Log.i(TAG, "dream stopped; verdict = $verdict")
     // Single source of truth: tell the hub the presence consequence (it broadcasts to the

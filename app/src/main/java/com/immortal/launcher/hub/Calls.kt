@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
@@ -301,6 +302,7 @@ internal class AfterCall {
 internal object Calls {
   private const val EVERY_MS = 250L
   const val AFTER_EVERY_MS = 150L
+  private const val AWAKE_MS = 5_000L
   private const val PREFS = "hub_people"
   private const val NAMES = "favourites"
   private val main = Handler(Looper.getMainLooper())
@@ -308,6 +310,7 @@ internal object Calls {
   private var running: Runnable? = null
   private var after: Runnable? = null
   private var watching: Runnable? = null
+  private var awake: PowerManager.WakeLock? = null
   /** Whether the cover is up to hide the end of a call, and so is not for Home to take down. */
   var leaving = false
     private set
@@ -415,7 +418,10 @@ internal object Calls {
           object : Runnable {
             override fun run() {
               val host = RemoteInput.host()
-              val step = host?.let { task.step(inCall(it)) { frontApp(it) } } ?: AfterStep.Stop
+              val calling = host?.let(::inCall) == true
+              // Left alone the screen times out mid-call, and the photo frame comes up over it.
+              if (calling) keepAwake(host!!)
+              val step = host?.let { task.step(calling) { frontApp(it) } } ?: AfterStep.Stop
               if (step == AfterStep.GoHome) {
                 leaving = true
                 CallCover.show("Call ended", "", null, HubCache.light(), atOnce = true)
@@ -430,6 +436,26 @@ internal object Calls {
       after = next
       main.post(next)
     }
+  }
+
+  /** Whether the screen belongs to a call, being placed or under way, so nothing of ours may cover it. */
+  fun hasTheScreen(context: Context): Boolean =
+      callHasTheScreen(audio(context).mode, RemoteInput.host()?.let(::frontApp), running != null)
+
+  /** Whether a call has the sound, or is being placed. Unlike [hasTheScreen], a calling app left open is not one. */
+  fun underWay(context: Context): Boolean = callHasTheScreen(audio(context).mode, null, running != null)
+
+  /** Lets go by itself, so nothing can leave the screen on for good. */
+  @Suppress("DEPRECATION") // the only kind that works from behind another app
+  fun keepAwake(context: Context) {
+    val lock =
+        awake
+            ?: context.applicationContext
+                .getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "immortal:call")
+                .apply { setReferenceCounted(false) }
+                .also { awake = it }
+    lock.acquire(AWAKE_MS)
   }
 
   fun stop() {
@@ -461,10 +487,18 @@ internal fun frontApp(service: AccessibilityService): String? =
         .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
         ?.let { runCatching { it.root?.packageName?.toString() }.getOrNull() }
 
+private fun audio(context: Context) = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
 private fun inCall(context: Context): Boolean =
-    (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode.let {
-      it == AudioManager.MODE_IN_COMMUNICATION || it == AudioManager.MODE_IN_CALL
-    }
+    audio(context).mode.let { it == AudioManager.MODE_IN_COMMUNICATION || it == AudioManager.MODE_IN_CALL }
+
+/** Pure: a call ringing, ringing out or under way, going by the sound and by what is in [front]. */
+internal fun callHasTheScreen(mode: Int, front: String?, placing: Boolean): Boolean =
+    placing ||
+        front in CALLING_APPS ||
+        mode == AudioManager.MODE_IN_COMMUNICATION ||
+        mode == AudioManager.MODE_IN_CALL ||
+        mode == AudioManager.MODE_RINGTONE
 
 private fun AccessibilityService.active(app: String): AccessibilityNodeInfo? =
     windows.firstNotNullOfOrNull { w -> w.root?.takeIf { w.isActive && it.packageName == app } }

@@ -9,6 +9,7 @@ package com.immortal.launcher
 
 import android.service.dreams.DreamService
 import android.util.Log
+import com.immortal.launcher.hub.Calls
 import com.immortal.launcher.hub.dim
 import android.view.MotionEvent
 
@@ -26,6 +27,13 @@ class PhotoDreamService : DreamService() {
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    // A call is no time for photos. Leaving at once gives it the screen back.
+    if (Calls.underWay(this)) {
+      Log.i(TAG, "a call is under way; not showing the frame")
+      Calls.keepAwake(this) // or, being long past its time to sleep, the screen would go off instead
+      finish()
+      return
+    }
     Log.i(TAG, "attached: dream starting")
     // Interactive so we receive touch and can exit on tap (verified on device).
     // Fullscreen for an immersive frame — tap-to-exit is the way out.
@@ -59,6 +67,7 @@ class PhotoDreamService : DreamService() {
 
   override fun onDreamingStarted() {
     super.onDreamingStarted()
+    if (!this::frame.isInitialized) return // gave way to a call
     Log.i(TAG, "onDreamingStarted")
     // A screensaver session is running: start (or keep) the idle screen-off countdown.
     SleepScheduler.onScreensaverStarted(this)
