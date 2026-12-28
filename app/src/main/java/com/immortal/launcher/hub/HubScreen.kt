@@ -124,6 +124,8 @@ data class HubActions(
     val onWeather: () -> Unit = {},
     /** The month, from the time or the date. */
     val onCalendar: () -> Unit = {},
+    /** What holding the time does, which nothing on the screen gives away. */
+    val onSecret: () -> Unit = {},
     val onApps: () -> Unit = {},
     /** Straight to the dim red night clock, for a dark bedroom. */
     val onNight: () -> Unit = {},
@@ -163,7 +165,7 @@ private fun Landscape(state: HubState, actions: HubActions) {
           val c = state.clock
           // The time and the date open the month; the moon beside the date keeps its own press.
           Column(
-              Modifier.press(onPress = actions.onCalendar).semantics {
+              Modifier.press(onHold = actions.onSecret, onPress = actions.onCalendar).semantics {
                 contentDescription = "${c.hour}:${c.minute}, ${c.day} ${c.date}. Open the calendar"
               },
               verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -222,7 +224,7 @@ private fun Portrait(state: HubState, actions: HubActions) {
             Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.SpaceBetween) {
               Column(
-                  Modifier.offset(x = (-10).dp).press(onPress = actions.onCalendar).semantics {
+                  Modifier.offset(x = (-10).dp).press(onHold = actions.onSecret, onPress = actions.onCalendar).semantics {
                     contentDescription =
                         "${state.clock.hour}:${state.clock.minute}, ${state.clock.day} ${state.clock.date}. Open the calendar"
                   },

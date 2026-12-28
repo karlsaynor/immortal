@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import com.immortal.launcher.hub.Calls
+import com.immortal.launcher.hub.NewYear
 import java.util.Calendar
 
 /**
@@ -355,6 +356,8 @@ object SleepScheduler {
   private fun enterOvernightRest(context: Context) {
     // Not over a call: coming back to the launcher after it starts the night's own countdown.
     if (Calls.hasTheScreen(context)) return
+    // Nor over a countdown to midnight: look again once it has had its moment.
+    if (NewYear.holds()) return startNightSession(context)
     SettingsGuard.reaffirmScreensaver(context) // inside the window this forces the system Dream off
     if (ScreensaverConfig.load(context).overnightNightClock) {
       cancelIdle(context) // the bedside clock stays up; no stray daytime idle alarm may blank it

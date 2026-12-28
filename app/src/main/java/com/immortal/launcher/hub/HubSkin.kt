@@ -24,12 +24,13 @@ object HubSkin : Skin("hub", "Hub") {
         private val forecast = mutableStateOf(false)
         private val month = mutableStateOf(false)
         private val globe = mutableStateOf(false)
+        private val fireworks = mutableStateOf(false)
         private val calling = mutableStateOf<HubPerson?>(null)
         private val caller = MetaCalls(activity, openStockHome).takeIf { it.possible }
 
         @Composable
         override fun Content(classic: @Composable () -> Unit) =
-            HubHome(apps, house, forecast, month, calling, openStockHome, caller, globe)
+            HubHome(apps, house, forecast, month, calling, openStockHome, caller, globe, fireworks)
 
         override fun onHomePressed() {
           apps.value = null
@@ -37,6 +38,7 @@ object HubSkin : Skin("hub", "Hub") {
           forecast.value = false
           month.value = false
           globe.value = false
+          fireworks.value = false
           calling.value = null
         }
       }

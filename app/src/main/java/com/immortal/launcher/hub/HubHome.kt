@@ -106,6 +106,8 @@ private sealed interface Showing {
 
   object Globe : Showing
 
+  object Fireworks : Showing
+
   class AllDevices(val view: HouseView) : Showing
 }
 
@@ -124,6 +126,7 @@ fun HubHome(
     onCall: () -> Unit = {},
     caller: Caller? = null,
     globe: MutableState<Boolean> = remember { mutableStateOf(false) },
+    fireworks: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
   val context = LocalContext.current
   val ringing by
@@ -146,6 +149,7 @@ fun HubHome(
         forecast.value -> Showing.Forecast
         month.value -> Showing.Month
         globe.value -> Showing.Globe
+        fireworks.value -> Showing.Fireworks
         else -> Showing.Home
       }
   AnimatedContent(
@@ -204,6 +208,10 @@ fun HubHome(
                   globe.value = false
                 }
           }
+          Showing.Fireworks -> {
+            BackHandler { fireworks.value = false }
+            Fireworks({ fireworks.value = false })
+          }
           Showing.Home -> {
             // Spotify back after the launcher restarts or when it falls quiet, so the player can show what plays anywhere.
             val homeLifecycle = LocalLifecycleOwner.current.lifecycle
@@ -240,6 +248,7 @@ fun HubHome(
                     onMeeting = { Meetings.open(context) },
                     onWeather = { forecast.value = true },
                     onCalendar = { month.value = true },
+                    onSecret = { fireworks.value = true },
                     onApps = { apps.value = AppsView() },
                     onNight = {
                       val hours = ScreensaverConfig.load(context)
